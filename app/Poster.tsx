@@ -233,6 +233,7 @@ function Stars({
   );
 }
 type Props = {
+  canvasScale?: number;
   active?: Part;
   select?: (id: Part) => void;
   project: Project;
@@ -241,6 +242,7 @@ type Props = {
   onState: (v: string) => void;
 };
 export default function Poster({
+  canvasScale = 1,
   project: p,
   stageRef,
   active,
@@ -1149,7 +1151,12 @@ export default function Poster({
               ]}
               borderStroke="#ffc857"
               borderStrokeWidth={3}
-              anchorSize={24}
+              anchorSize={Math.max(24, 12 / canvasScale)}
+              anchorStyleFunc={(anchor) => {
+                // The editor scales the Konva stage with CSS. Keep the corner
+                // touch area usable even when the artwork is scaled down.
+                anchor.hitStrokeWidth(24 / canvasScale);
+              }}
               anchorStroke="#ffc857"
               anchorCornerRadius={6}
               boundBoxFunc={(old, next) =>

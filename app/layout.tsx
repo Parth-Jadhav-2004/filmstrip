@@ -10,6 +10,8 @@ import "@fontsource-variable/oswald";
 import "./style.css";
 import "./studio.css";
 import "./mobile.css";
+import "./mobile-account.css";
+import "./mobile-tools.css";
 export const metadata = {
   title: "Filmstrip — Poster Studio",
   description:

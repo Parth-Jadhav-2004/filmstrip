@@ -15,6 +15,9 @@ import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 import {
   ArrowUpRight,
+  BookOpen,
+  ChevronRight,
+  Pencil,
   Search,
   Trash2,
   ArrowRight,
@@ -74,9 +77,9 @@ function Templates({
     ...templates.filter((t) => t !== looks[m.look]),
   ].slice(0, all ? templates.length : 6);
   return (
-    <section className="shelf">
+    <section className="shelf templateShelf">
       <div className="row">
-        <h2>{all ? "All templates" : "Recommended templates"}</h2>
+        <h2>{all ? "All templates" : "Try a template"}</h2>
         {!all && (
           <SectionLink href="/templates">
             View all <ArrowRight />
@@ -93,6 +96,7 @@ function Templates({
             onClick={() => select(t)}
           >
             <img
+              className={t === "Premiere" ? "premiereSample" : undefined}
               src={"/templates/" + t.toLowerCase() + ".webp"}
               width={302}
               height={378}
@@ -126,6 +130,8 @@ export default function Home({
   const { busy, run, error, fail } = useTask();
   const [loading, setLoading] = useState(true);
   const [manage, toggle] = useState(false);
+  const [collection, filter] = useState("All");
+  const [deleting, setDeleting] = useState(false);
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
@@ -206,6 +212,7 @@ export default function Home({
   useEffect(() => {
     open(null);
     toggle(false);
+    filter("All");
   }, [path]);
   async function migrate() {
     if (
@@ -256,6 +263,7 @@ export default function Home({
           size="bare"
           variant="ghost"
           className={"formatCard format" + i}
+          aria-label={kind}
           style={{ order: m.kind === kind ? -1 : i }}
           onClick={() => {
             select(looks[m.look]);
@@ -288,7 +296,15 @@ export default function Home({
           </span>
           <span>
             {kind}
-            <small>{["Single film", "Recap grid", "Diary recap"][i]}</small>
+            <small>
+              {
+                [
+                  "Pick a film and add your review",
+                  "Arrange four watches in a grid",
+                  "Turn a month of diary entries into stories",
+                ][i]
+              }
+            </small>
           </span>
           <ArrowUpRight />
         </Button>
@@ -298,9 +314,18 @@ export default function Home({
   function shelf(records: Tile[], copies = false) {
     if (!records.length) return null;
     return (
-      <section className="shelf">
+      <section className="shelf projectShelf" data-copies={copies}>
         <div className="row">
-          <h2>{copies ? "Saved projects" : "Continue editing"}</h2>
+          <h2>{copies ? "Saved copies" : "Continue editing"}</h2>
+          {copies && library && (
+            <Button
+              className="manageCopies"
+              variant="ghost"
+              onClick={() => toggle(true)}
+            >
+              Manage copies
+            </Button>
+          )}
           {dash && (
             <SectionLink href="/library">
               View library <ArrowRight />
@@ -353,23 +378,37 @@ export default function Home({
                     <FolderOpen aria-label="Cloud project" />
                   )}
                   <span>{name}</span>
+                  <small className="projectDate" suppressHydrationWarning>
+                    {copies ? "Saved" : "Draft"} ·{" "}
+                    {new Date(item.modified).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                      year: "numeric",
+                    })}
+                  </small>
+                  <span className="resume">
+                    <Pencil /> Edit poster
+                  </span>
                 </Button>
                 {library && !copies && (
                   <Button
                     size="icon"
                     variant="secondary"
                     aria-label={"Delete draft " + name}
-                    onClick={() =>
-                      run(async () => {
-                        if (
-                          await confirm(
-                            "Delete this draft?",
-                            name +
-                              (item.revision
-                                ? " will be removed from your account and this device."
-                                : " will be removed from this device."),
-                          )
-                        ) {
+                    disabled={busy}
+                    onClick={async () => {
+                      if (
+                        await confirm(
+                          "Delete this draft?",
+                          name +
+                            (item.revision
+                              ? " will be removed from your account and this device."
+                              : " will be removed from this device."),
+                          "Delete draft",
+                        )
+                      ) {
+                        setDeleting(true);
+                        await run(async () => {
                           if (item.revision)
                             await requestLibrary({
                               action: "remove",
@@ -380,11 +419,13 @@ export default function Home({
                             });
                           await del(draftKey(m.owner) + ":" + id);
                           await refresh();
-                        }
-                      })
-                    }
+                        });
+                        setDeleting(false);
+                      }
+                    }}
                   >
                     <Trash2 />
+                    <span className="deleteLabel">Delete</span>
                   </Button>
                 )}
               </div>
@@ -397,7 +438,7 @@ export default function Home({
   return (
     <div className="frame privatePage">
       <Bar m={m} path={path} />
-      <main className="home" data-studio-home={dash || path === "create"}>
+      <main className="home" data-screen={path} data-collection={collection}>
         <div className="homeTitle">
           <div>
             {dash && <p>Welcome, {m.display}</p>}
@@ -414,7 +455,11 @@ export default function Home({
             </h1>
           </div>
           {library ? (
-            <Button variant="outline" onClick={() => toggle(true)}>
+            <Button
+              className="manageProjects"
+              variant="outline"
+              onClick={() => toggle(true)}
+            >
               <FolderOpen />
               Manage projects
             </Button>
@@ -427,28 +472,76 @@ export default function Home({
               }}
             >
               <Search />
-              <span className="findLabel">Find a film</span>
-              <span className="createLabel">Create a poster</span>
+              Find a film
             </Button>
           )}
         </div>
+        {library && (
+          <div
+            className="collectionFilter segment"
+            role="group"
+            aria-label="Show projects"
+          >
+            {["All", "Drafts", "Saved"].map((label) => (
+              <Button
+                key={label}
+                size="bare"
+                variant="ghost"
+                aria-pressed={collection === label}
+                onClick={() => filter(label)}
+              >
+                {label}
+              </Button>
+            ))}
+          </div>
+        )}
         {error}
-        {busy && <p role="status">Preparing your project…</p>}
+        {busy && (
+          <p role="status">
+            {deleting ? "Deleting draft…" : "Preparing your project…"}
+          </p>
+        )}
         {(dash || path === "create") && (
           <>
             {create}
             <div className="quick">
-              <Button variant="ghost" onClick={() => open("import")}>
-                {m.handle ? "Browse diary" : "Import from Letterboxd"}{" "}
+              <Button
+                variant="ghost"
+                aria-label={
+                  m.handle ? "Browse diary" : "Import from Letterboxd"
+                }
+                onClick={() => open("import")}
+              >
+                <BookOpen className="diaryIcon" />
+                <span>
+                  {m.handle ? "Browse diary" : "Import from Letterboxd"}
+                  <small>
+                    {m.handle
+                      ? "Use your recent watches"
+                      : "Use a public diary, review or export file"}
+                  </small>
+                </span>
                 <ArrowUpRight />
               </Button>
               <Button
                 variant="ghost"
+                aria-label="Edit sample poster"
                 onPointerEnter={warmEditor}
                 onFocus={warmEditor}
                 onClick={() => run(() => launch(m, compose(m, demo)))}
               >
-                Edit sample poster <ArrowUpRight />
+                <img
+                  className="samplePrint"
+                  alt=""
+                  src="/templates/cinema.webp"
+                />
+                <span>
+                  Edit sample poster
+                  <small>
+                    Try a new layout, change the artwork or add your rating.
+                  </small>
+                </span>
+                <ChevronRight />
               </Button>
             </div>
           </>
@@ -529,6 +622,33 @@ export default function Home({
             </Button>
           </div>
         )}
+        {library &&
+          !loading &&
+          (items.length > 0 || saved.length > 0) &&
+          ((collection === "Drafts" && !items.length) ||
+            (collection === "Saved" && !saved.length)) && (
+            <div className="empty collectionEmpty">
+              <h2>
+                {collection === "Drafts"
+                  ? "No drafts yet"
+                  : "No saved copies yet"}
+              </h2>
+              <p>
+                {collection === "Drafts"
+                  ? "Start a design and your draft will appear here."
+                  : "Open a draft and choose Save a copy from Project options."}
+              </p>
+              {collection === "Saved" ? (
+                <Button onClick={() => openDraft(items[0].id)}>
+                  Open latest draft
+                </Button>
+              ) : (
+                <Button asChild>
+                  <SectionLink href="/create">Create a design</SectionLink>
+                </Button>
+              )}
+            </div>
+          )}
         {library && legacy.length > 0 && (
           <Button
             variant="outline"
@@ -553,6 +673,7 @@ export default function Home({
       {manage && (
         <Library
           owner={m.owner}
+          resumeDraft={items.length ? () => openDraft(items[0].id) : undefined}
           close={() => {
             toggle(false);
             run(refresh);

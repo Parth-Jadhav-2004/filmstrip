@@ -50,11 +50,37 @@ try {
     [375, 667],
     [320, 568],
     [667, 375],
+    [896, 294],
     [390, 844],
   ]) {
     await page.setViewportSize({ width, height });
-    const big = await check(215);
+    // Wait for visualViewport and the canvas ResizeObserver after rotation.
+    // The previous portrait canvas can briefly pass the containment check.
+    await page.waitForFunction(() => {
+      const box = document.querySelector(".canvasBox");
+      const paper = document.querySelector(".paper").getBoundingClientRect();
+      return (
+        document.querySelector(".studio").clientHeight === innerHeight &&
+        (Math.abs(paper.width - (box.clientWidth - 28)) < 1 ||
+          Math.abs(paper.height - (box.clientHeight - 12)) < 1)
+      );
+    });
+    const big = await check(Math.min(215, height - 110));
     await shot("poster" + width);
+    const status = page.locator(".topbar .saved");
+    assert(await status.locator('span[aria-hidden="true"]').isVisible());
+    assert(await status.evaluate((el) => el.scrollWidth <= el.clientWidth));
+    assert(await page.locator(".studio nav button svg").first().isVisible());
+    if (width > height) {
+      const rail = await page.locator(".studio nav").boundingBox();
+      assert(rail.x >= big.x + big.width && big.height > height - 115);
+    }
+    if (width === 320) {
+      await click("Project options");
+      await click("Preview");
+      await page.getByAltText("Full poster preview").waitFor();
+      await click("Close");
+    }
     await click("Look");
     await panel.waitFor();
     const slider = page.getByRole("slider", { name: "Darkness" });
@@ -74,12 +100,64 @@ try {
     await click("Layers");
     await click("Done");
     await click("Film");
-    await click("Expand canvas");
+    if (width > height) {
+      const client = await page.context().newCDPSession(page);
+      const swipe = async (target) => {
+        const box = await target.boundingBox();
+        const x = box.x + box.width / 2;
+        const touch = (type, y) =>
+          client.send("Input.dispatchTouchEvent", {
+            type,
+            touchPoints: y ? [{ x, y }] : [],
+          });
+        await touch("touchStart", box.y + box.height - 10);
+        for (let i = 1; i <= 8; i++) {
+          await touch("touchMove", box.y + box.height - 10 - 16 * i);
+          await page.waitForTimeout(32);
+        }
+        await touch("touchEnd");
+      };
+      const canvas = page.locator(".canvasBox");
+      const original = await paper.screenshot();
+      await click("Zoom in");
+      await click("Zoom in");
+      assert((await paper.boundingBox()).height > big.height * 1.4);
+      await swipe(canvas);
+      await page.waitForFunction(
+        () => document.querySelector(".canvasBox").scrollTop > 50,
+      );
+      await click("Fit to workspace, current zoom 150%");
+      assert.equal(await page.locator(".zoom [aria-live]").innerText(), "100%");
+      await check(Math.floor(big.height) - 2);
+      assert(original.equals(await paper.screenshot()), "Pan moved artwork");
+      await swipe(panel);
+      await client.detach();
+      await page.waitForFunction(
+        () => document.querySelector(".panel").scrollTop > 50,
+      );
+      const rating = page.getByLabel("Rating out of five");
+      const previous = Number(await rating.innerText());
+      await click("Decrease rating");
+      assert.equal(Number(await rating.innerText()), previous - 0.5);
+      await click("Increase rating");
+      assert.equal(Number(await rating.innerText()), previous);
+      console.log(
+        "Landscape zoom, fit, touch scroll and half-star rating passed",
+      );
+    }
+    await click("Done");
   }
   await page.setViewportSize({ width: 375, height: 667 });
   await click("Text");
   const input = page.getByLabel("Top label");
   await input.fill("LIVE");
+  assert.deepEqual(
+    await input.evaluate((field) => {
+      const style = getComputedStyle(field);
+      return [style.borderColor, style.outlineColor, style.boxShadow];
+    }),
+    ["rgb(212, 215, 219)", "rgb(212, 215, 219)", "none"],
+  );
   await page.evaluate(() => {
     Object.defineProperty(visualViewport, "height", {
       configurable: true,
@@ -96,8 +174,17 @@ try {
     visualViewport.dispatchEvent(new Event("resize"));
   });
   await click("Done");
-  await click("Export");
   const dialog = page.getByRole("dialog");
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toDataURL;
+    HTMLCanvasElement.prototype.toDataURL = function () {
+      HTMLCanvasElement.prototype.toDataURL = original;
+      return "data:,";
+    };
+  });
+  await click("Export");
+  await dialog.getByRole("alert").waitFor();
+  await click("Retry");
   const action = (name) => dialog.getByRole("button", { name, exact: true });
   await action("Download PNG").waitFor();
   await shot("export");
@@ -176,10 +263,34 @@ try {
   console.log(
     "Mobile image sharing, cancellation, format changes and download fallback passed",
   );
+  await page.evaluate(() => {
+    window.result = "";
+    navigator.share = async ({ files: [file] }) => {
+      window.videoShare = [
+        file.type,
+        file.size > 0,
+        navigator.userActivation.isActive,
+      ];
+      throw new DOMException("Cancelled", "AbortError");
+    };
+  });
+  await click("Export");
+  await click("Motion (WebM)");
+  await click("Prepare video");
+  await action("Share video").tap({ timeout: 20000 });
+  await page.waitForFunction(() => window.videoShare);
+  assert.deepEqual(await page.evaluate(() => window.videoShare), [
+    "video/webm",
+    true,
+    true,
+  ]);
+  assert(await action("Download WebM").isEnabled());
+  await click("Close");
   await page.goto(base + "/dashboard");
-  await page.getByText("Continue editing").waitFor();
+  await page.getByRole("heading", { name: "Continue editing" }).waitFor();
   await shot("dashboard");
-  await click("Create a poster");
+  await page.getByRole("link", { name: "Create", exact: true }).tap();
+  await click("Poster");
   await page.getByRole("dialog").waitFor();
   await shot("search");
   await click("Close");
@@ -200,6 +311,10 @@ try {
     "Loading your library",
   ]);
   await shot("library");
+  await click("Saved");
+  await page.getByRole("button", { name: "Open latest draft" }).waitFor();
+  await click("Drafts");
+  await page.getByText("Continue editing").waitFor();
   assert.deepEqual(errors, []);
   console.log("Mobile live canvas, rail, keyboard, studio and library passed");
 } finally {

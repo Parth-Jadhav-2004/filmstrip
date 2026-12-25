@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type RefObject } from "react";
+import { useEffect, useMemo, useState, type RefObject } from "react";
 import type Konva from "konva";
 import { Download, Share } from "lucide-react";
 import { ToolButton as Button } from "./ui/editor";
@@ -14,9 +14,28 @@ function acceptsFile(file: File) {
   }
 }
 
-function asFile(blob: Blob | null, name: string) {
-  if (!blob) throw Error("Empty export");
-  return new File([blob], name, { type: blob.type });
+async function encode(
+  source: Promise<Blob | null>,
+  name: string,
+  timeout: number,
+) {
+  // A stalled canvas callback must not leave the export dialog busy forever.
+  let timer: number | undefined;
+  try {
+    const blob = await Promise.race([
+      source,
+      new Promise<never>((_, reject) => {
+        timer = window.setTimeout(
+          () => reject(Error("Export timed out")),
+          timeout,
+        );
+      }),
+    ]);
+    if (!blob?.size) throw Error("Empty export");
+    return new File([blob], name, { type: blob.type });
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function ExportActions({
@@ -55,26 +74,48 @@ export function ExportActions({
   const canShare =
     typeof navigator.share === "function" &&
     typeof navigator.canShare === "function";
-  const prepare = mobile && !video && canShare;
-  const [photo, setPhoto] = useState<File>();
+  const prepareImage = mobile && !video && canShare;
+  const [output, setOutput] = useState<{ file: File; effect: string }>();
+  const ready = output?.effect === effect ? output.file : undefined;
   const [error, fail] = useState("");
+  const [attempt, retry] = useState(0);
+  const [preparingVideo, setPreparingVideo] = useState(false);
+
+  // Download can join an in-flight encode, including during the debounce.
+  // Keep successful files across cancelled shares and retry failed renders.
+  const getFile = useMemo(() => {
+    let pending: Promise<File> | undefined;
+    return () => {
+      if (pending) return pending;
+      const layer = stage.current?.getLayers()[0];
+      if (!layer) throw Error("Missing canvas");
+      pending = encode(
+        video ? motion(layer, effect) : still(layer, format, edge),
+        name,
+        video ? 20000 : 8000,
+      ).catch((error) => {
+        pending = undefined;
+        throw error;
+      });
+      return pending;
+    };
+  }, [stage, video, effect, format, edge, name]);
 
   // Web Share needs an active tap. Encode before the tap, and discard any
   // in-flight result when the dialog closes or the format/size key changes.
   useEffect(() => {
-    if (!prepare) return;
+    fail("");
+    if (!prepareImage) return;
     let cancelled = false;
     const timer = setTimeout(
       async () => {
         try {
-          const layer = stage.current?.getLayers()[0];
-          if (!layer) throw Error("Missing canvas");
-          const file = asFile(await still(layer, format, edge), name);
-          if (!cancelled) setPhoto(file);
+          const file = await getFile();
+          if (!cancelled) setOutput({ file, effect });
         } catch {
           if (!cancelled)
             fail(
-              "Couldn’t prepare this image. Try a smaller size or download it again.",
+              "Couldn’t prepare this image. Retry or choose a smaller size.",
             );
         }
       },
@@ -84,25 +125,29 @@ export function ExportActions({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [prepare, stage, format, edge, name]);
+  }, [prepareImage, getFile, edge, effect, attempt]);
 
-  const preparing = prepare && !photo && !error;
-  const shareFirst = prepare && (preparing || (photo && acceptsFile(photo)));
-  async function save(share: boolean) {
-    const layer = stage.current?.getLayers()[0];
-    if (!layer || busy || preparing) return;
+  const preparing = prepareImage && !ready && !error;
+  const prepareVideo = mobile && video && canShare && !ready;
+  const shareFirst =
+    mobile &&
+    canShare &&
+    (ready ? acceptsFile(ready) : preparing || prepareVideo);
+  async function save(action: "share" | "download" | "prepare") {
+    if (busy) return;
     setBusy(true);
+    setPreparingVideo(action === "prepare");
     fail("");
     try {
-      const file =
-        photo ??
-        asFile(
-          video
-            ? await motion(layer, effect)
-            : await still(layer, format, edge),
-          name,
-        );
-      if (share) {
+      // A fresh tap must reach navigator.share synchronously on mobile.
+      const file = ready ?? (await getFile());
+      if (!ready) setOutput({ file, effect });
+      if (action === "prepare") {
+        if (!acceptsFile(file))
+          fail("Your browser can’t share WebM. Download the video instead.");
+        return;
+      }
+      if (action === "share") {
         if (!acceptsFile(file)) {
           fail("Your browser can’t share this file. Use Download instead.");
           return;
@@ -121,42 +166,60 @@ export function ExportActions({
       }
       close();
     } catch (e) {
-      if (share && (e as Error)?.name === "AbortError") return;
+      if (action === "share" && (e as Error)?.name === "AbortError") return;
       fail(
-        share
+        action === "share"
           ? "Couldn’t open sharing. Try again or use Download."
           : "Export failed. Try another size or format.",
       );
     } finally {
+      setPreparingVideo(false);
       setBusy(false);
     }
+  }
+
+  function shareLabel() {
+    if (preparing) return "Preparing image…";
+    if (preparingVideo) return "Preparing video…";
+    if (prepareVideo) return "Prepare video";
+    if (!shareFirst) return "Share";
+    return video ? "Share video" : "Save or share";
   }
 
   const shareButton = (
     <Button
       className={shareFirst ? "primary" : "action"}
       disabled={busy || preparing}
-      onClick={() => save(true)}
+      onClick={() => save(prepareVideo ? "prepare" : "share")}
     >
       <Share />
-      {preparing ? "Preparing image…" : shareFirst ? "Save or share" : "Share"}
+      {shareLabel()}
     </Button>
   );
   return (
     <>
       {error && <p role="alert">{error}</p>}
+      {prepareImage && error && !ready && (
+        <Button
+          className="action"
+          disabled={busy}
+          onClick={() => retry(attempt + 1)}
+        >
+          Retry preparation
+        </Button>
+      )}
       {shareFirst && shareButton}
       <Button
-        disabled={busy || preparing}
+        disabled={busy}
         className={shareFirst ? "action" : "primary"}
-        onClick={() => save(false)}
+        onClick={() => save("download")}
       >
         <Download />
-        {busy && !photo
+        {busy && !ready && !preparingVideo
           ? "Rendering…"
           : "Download " + (video ? "WebM" : ext.toUpperCase())}
       </Button>
-      {!prepare && canShare && shareButton}
+      {!mobile && canShare && shareButton}
     </>
   );
 }

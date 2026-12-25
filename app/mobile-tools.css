@@ -1,0 +1,255 @@
+.layerPosition {
+  display: contents;
+}
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
+  .studio .topbar,
+  .studio .workspace,
+  .studio aside {
+    background: #090a0b;
+  }
+  .studio .topbar {
+    padding-inline: 6px;
+    gap: 0;
+  }
+  .studio .topbar .subtitle,
+  .studio .topbar .spacer {
+    display: none;
+  }
+  .studio .topbar :is(.brand, .icon, .preview),
+  .studio .panel .icon {
+    width: 44px;
+    height: 44px;
+    flex: none;
+    justify-content: center;
+    color: #fafafa;
+  }
+  .studio .topbar :is(.brand, .icon, .preview) svg,
+  .studio nav button svg {
+    width: 20px;
+    height: 20px;
+  }
+  .studio .topbar :is(.icon, .preview) {
+    flex-direction: column;
+    gap: 3px;
+    font-size: 12px;
+    line-height: 1;
+    font-weight: 520;
+    letter-spacing: -0.02em;
+  }
+  .studio .topbar .preview {
+    width: 54px;
+  }
+  .studio .topbar .icon[aria-label="Project options"] {
+    width: 50px;
+  }
+  .studio .topbar .preview span {
+    display: inline;
+  }
+  .studio .topbar .icon:disabled {
+    opacity: 0.6;
+  }
+  .studio .topbar .saved {
+    display: flex;
+    flex: 1;
+    min-width: 0;
+    margin: 0;
+    gap: 4px;
+    line-height: 1.15;
+    color: #b4b8bd;
+  }
+  .studio .topbar .saved svg {
+    width: 17px;
+  }
+  .studio .topbar .saved .lucide-circle-alert {
+    color: var(--destructive);
+  }
+  .studio .topbar .primary {
+    height: 44px;
+    min-height: 44px;
+    padding-inline: 11px;
+    margin: 0;
+    gap: 6px;
+    background: #ffc857;
+    color: #090a0b;
+    font-size: 14px;
+  }
+  .studio .tools {
+    padding-inline: 8px;
+  }
+  .studio .tools button,
+  .studio .tools .format [data-slot="select-trigger"] {
+    min-height: 44px;
+    font-size: 13px;
+    gap: 6px;
+  }
+  .studio .tools .format {
+    width: 148px;
+  }
+  .studio .tools .safe {
+    min-width: 44px;
+    margin-left: auto;
+  }
+  .studio .tools .safe[aria-pressed="true"],
+  .studio .rating .icon[aria-pressed="true"] {
+    background: #17191b;
+    color: #ffc857;
+  }
+  .studio .tools .finishTool {
+    font-weight: 650;
+    color: #fafafa;
+  }
+  .studio nav {
+    background: #17191b;
+    border-color: #303338;
+  }
+  .studio nav button {
+    font-size: 13px;
+    gap: 4px;
+    color: #b4b8bd;
+  }
+  .studio nav button[aria-pressed="true"]:after {
+    inset: 0 30% auto;
+    background: #ffc857;
+  }
+  .studio .panel {
+    padding: 12px 16px 28px;
+    gap: 12px;
+  }
+  .studio .panel .selected {
+    gap: 12px;
+    overflow-wrap: anywhere;
+  }
+  .studio .panel .selected img {
+    width: 50px;
+    height: 75px;
+    flex: none;
+  }
+  .studio .panel .selected h2 {
+    font-size: 18px;
+  }
+  .studio .panel .selected p {
+    margin: 3px 0 0;
+  }
+  .studio .panel :is(.match, .upload, .all, .subtle) {
+    min-height: 44px;
+    font-size: 14px;
+  }
+  .ratingStepper,
+  .ratingStepper output {
+    display: flex;
+    align-items: center;
+  }
+  .ratingStepper {
+    border-radius: 10px;
+    background: var(--panel);
+    gap: 6px;
+  }
+  .ratingStepper output {
+    min-width: 54px;
+    justify-content: center;
+    gap: 6px;
+    font-variant-numeric: tabular-nums;
+  }
+  .ratingStepper output svg {
+    fill: currentColor;
+    color: var(--accent);
+  }
+  .studio .panel [data-slot="slider"] {
+    min-height: 44px;
+  }
+  .layerPosition {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 24px;
+  }
+  .dialog-body button.resetAction {
+    color: var(--destructive);
+    background: transparent;
+    border-color: var(--line);
+  }
+  .dialog-body > .action {
+    min-height: 44px;
+  }
+  .studio .panel .import {
+    margin-top: 0;
+  }
+  .studio .panel .import svg:first-child {
+    margin-left: 0;
+  }
+  .studio .diaryActions .latest,
+  .studio .diaryActions svg {
+    color: #fafafa;
+  }
+  .studio .diaryActions .latest {
+    background: #17191b;
+    border-color: #303338;
+  }
+  /* Keep Done available beside the canvas when the keyboard hides the toolbar. */
+  html[data-keyboard] .studio[data-collapsed="false"] .workspace {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  html[data-keyboard] .studio[data-collapsed="false"] .tools {
+    display: flex;
+    grid-area: 1 / 2;
+    align-self: start;
+    padding: 0 4px;
+  }
+  html[data-keyboard] .studio .tools > :not(.finishTool) {
+    display: none;
+  }
+}
+@media (max-width: 399px) {
+  .studio .topbar .primary svg {
+    display: none;
+  }
+}
+@media (min-width: 375px) {
+  .dialog-body button.narrowPreview {
+    display: none;
+  }
+}
+@media (max-width: 440px) {
+  .studio .topbar .saved {
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 2px;
+    font-size: 12px;
+    text-align: center;
+  }
+  .studio .topbar .saved svg {
+    height: 20px;
+  }
+}
+@media (max-width: 374px) {
+  .studio .topbar .preview {
+    display: none;
+  }
+  .studio .topbar .primary {
+    margin-left: 6px;
+    padding-inline: 8px;
+  }
+}
+@media (min-width: 370px) and (max-width: 540px) and (orientation: portrait) {
+  .studio[data-collapsed="false"] .tools .safe span {
+    display: inline;
+  }
+}
+@media (min-width: 560px) and (max-width: 860px) and (orientation: landscape),
+  (min-width: 560px) and (orientation: landscape) and (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
+  .studio .panel {
+    padding: 8px 12px 24px;
+    gap: 8px;
+  }
+  .studio .panel .selected {
+    gap: 8px;
+  }
+  .studio .panel .selected h2 {
+    font-size: 16px;
+  }
+  .studio .panel .selected img {
+    width: 40px;
+    height: 60px;
+  }
+}

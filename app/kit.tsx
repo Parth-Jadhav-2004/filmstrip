@@ -29,8 +29,8 @@ export function Portrait({ m }: { m: Member }) {
 export function Bar({ m, path }: { m: Member; path: string }) {
   const items = [
     ["dashboard", "Home", House],
-    ["create", "Create", Plus],
     ["library", "Library", LibraryBig],
+    ["create", "Create", Plus],
     ["templates", "Templates", LayoutTemplate],
     ["settings", "Profile", UserRound],
   ] as const;
@@ -49,7 +49,11 @@ export function Bar({ m, path }: { m: Member; path: string }) {
           </SectionLink>
         ))}
       </nav>
-      <SectionLink className="profileLink" href="/settings">
+      <SectionLink
+        className="profileLink"
+        href="/settings"
+        aria-label={"Profile for " + m.display}
+      >
         <Portrait m={m} />
         <span>{m.display}</span>
       </SectionLink>
@@ -87,10 +91,13 @@ export function useConfirmation() {
   const [pending, set] = useState<{
     title: string;
     detail: string;
+    destructiveAction?: string;
     resolve: (v: boolean) => void;
   }>();
-  function confirm(title: string, detail: string) {
-    return new Promise<boolean>((resolve) => set({ title, detail, resolve }));
+  function confirm(title: string, detail: string, destructiveAction?: string) {
+    return new Promise<boolean>((resolve) =>
+      set({ title, detail, destructiveAction, resolve }),
+    );
   }
   function finish(value: boolean) {
     pending?.resolve(value);
@@ -103,8 +110,11 @@ export function useConfirmation() {
         <Button variant="outline" onClick={() => finish(false)}>
           Cancel
         </Button>
-        <Button className="primary" onClick={() => finish(true)}>
-          Confirm
+        <Button
+          className={pending.destructiveAction ? "dangerAction" : "primary"}
+          onClick={() => finish(true)}
+        >
+          {pending.destructiveAction ?? "Confirm"}
         </Button>
       </div>
     </Modal>
