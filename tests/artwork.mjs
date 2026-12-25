@@ -93,6 +93,78 @@ try {
   const restored = await layers("/film/p1.jpg");
   assert.ok(restored.some((path) => path.startsWith("image/jpeg;")));
   console.log("Both layers survive backdrop selection, upload and reload");
+
+  await click("Text");
+  await page.getByLabel("Top label").fill("Just watched");
+  await click("Layout");
+  await page.locator(".layouts button").filter({ hasText: "Premiere" }).click();
+  const logo = "/film/blade-runner-2049.png";
+  await layers(logo);
+  assert(await page.evaluate(() => !window.Konva.stages[0].findOne("#header")));
+  await click("Film");
+  const film = {
+    id: "335984",
+    type: "movie",
+    title: "Catalog fixture",
+    year: "2017",
+    date: "2026-07-16",
+    rating: 4.5,
+    director: "Denis Villeneuve",
+    runtime: "164",
+    review: "",
+    user: "",
+    poster: "/film/p2.jpg",
+    posters: ["/film/p2.jpg"],
+    still: "/film/b4.jpg",
+    stills: ["/film/b4.jpg"],
+    logo: "",
+    logos: [],
+  };
+  let galleries = 0;
+  await page.route("**/api/catalog?*", (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.has("gallery")) {
+      galleries++;
+      return route.fulfill({
+        json: {
+          posters: [],
+          stills: [],
+          logos: [mark, logo],
+          languages: { [mark]: "fr", [logo]: "en" },
+        },
+      });
+    }
+    return route.fulfill({ json: params.has("id") ? film : [film] });
+  });
+  await page.locator("button.search").click();
+  await page.getByLabel("Film or series title").fill(film.title);
+  await page.locator(".results button").first().click();
+  await page.waitForFunction((url) => {
+    const stage = window.Konva.stages[0];
+    return (
+      stage.findOne("#badges")?.findOne("Text").text() ===
+        "WATCHED 16 JULY 2026" &&
+      stage.findOne("#logo")?.findOne("Image").image().src.endsWith(url)
+    );
+  }, logo);
+  assert.equal(galleries, 1);
+  await click("Logos");
+  await click("Logos 1");
+  await page.waitForFunction(
+    (url) =>
+      window.Konva.stages[0]
+        .findOne("#logo")
+        ?.findOne("Image")
+        .image()
+        .src.endsWith(url),
+    mark,
+  );
+  await click("Use title text");
+  await page.waitForFunction(() => !!window.Konva.stages[0].findOne("#title"));
+  assert.equal(galleries, 1);
+  console.log(
+    "Premiere logo selection, date, clear header and title fallback passed",
+  );
 } finally {
   await browser.close();
   await cleanup();

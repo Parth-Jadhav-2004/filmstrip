@@ -11,6 +11,7 @@ export type Film = {
   poster: string;
   still: string;
   logo: string;
+  preferText?: boolean;
   rating: number;
   date: string;
   liked: boolean;
@@ -55,6 +56,7 @@ export const demo: Film = {
   stills: Array.from({ length: 9 }, (_, i) => "/film/b" + i + ".jpg"),
   poster: "/film/p0.jpg",
   still: "/film/b0.jpg",
+  logos: ["/film/blade-runner-2049.png"],
 };
 export const sizes = {
   Portrait: [1080, 1350, "4:5"],
@@ -64,6 +66,7 @@ export const sizes = {
 } as const;
 export const templates = [
   "Cinema",
+  "Premiere",
   "Classic",
   "Editorial",
   "Split",
@@ -130,6 +133,9 @@ export type Style = {
   grain: number;
   blur: number;
   vignette: number;
+  shadow?: number;
+  grade?: number;
+  premiereRuntime?: boolean;
   zoom: number;
   x: number;
   y: number;
@@ -154,11 +160,24 @@ export const positions = {
   py: 0,
   posterScale: 1,
 };
+export const premiereEffects = { shadow: 75, grade: 70 };
 // Only the appearance controls belong in a preset, including when reading older full-style saves.
 export function stylePreset(style: Style) {
   const { font, accent, color, base, dark, grain, blur, vignette, reviewSize } =
     style;
-  return { font, accent, color, base, dark, grain, blur, vignette, reviewSize };
+  return {
+    font,
+    accent,
+    color,
+    base,
+    dark,
+    grain,
+    blur,
+    vignette,
+    reviewSize,
+    shadow: style.shadow ?? premiereEffects.shadow,
+    grade: style.grade ?? premiereEffects.grade,
+  };
 }
 export const initialStyle: Style = {
   size: "Portrait",
@@ -223,7 +242,37 @@ export function restoreStyle(style: Style, version = 1): Style {
 }
 
 export function usesPoster(template: Style["template"]) {
-  return ["Classic", "Split", "Polaroid", "Ticket", "Archive"].includes(
-    template,
+  return [
+    "Premiere",
+    "Classic",
+    "Split",
+    "Polaroid",
+    "Ticket",
+    "Archive",
+  ].includes(template);
+}
+
+const premiereGreen = "#00e567";
+export function templateStyle(
+  style: Style,
+  template: Style["template"],
+): Style {
+  const next = { ...style, ...positions, template };
+  if (template === style.template) return next;
+  if (template === "Premiere") {
+    if (style.accent === initialStyle.accent) next.accent = premiereGreen;
+  } else if (style.template === "Premiere") {
+    if (style.accent === premiereGreen) next.accent = initialStyle.accent;
+  }
+  return next;
+}
+
+// Automatic artwork belongs to the layout. Only explicit picks carry over.
+export function filmLogo(film: Film, template: Style["template"]) {
+  if (film.logo || film.preferText || template !== "Premiere") return film.logo;
+  return (
+    film.logos?.find((url) => film.languages?.[url] === "en") ||
+    film.logos?.[0] ||
+    ""
   );
 }

@@ -57,6 +57,7 @@ function local(f: Film) {
       still: demo.still,
       posters: [...new Set([...demo.posters, ...f.posters])],
       stills: [...new Set([...demo.stills, ...f.stills])],
+      logos: [...new Set([...demo.logos, ...f.logos])],
       director: demo.director,
       runtime: demo.runtime,
     };

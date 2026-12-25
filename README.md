@@ -20,7 +20,8 @@
 
 ## Make it yours
 
-- Choose from 12 poster layouts and switch between portrait, story, square and wide formats.
+- Choose from 13 poster layouts and switch between portrait, story, square and wide formats.
+- Use Premiere for a layered poster with the film’s original logo, adjustable backdrop grading and poster shadow. Pick another logo or switch to title text under Film → Logos.
 - Swap posters and backdrops, upload your own artwork or match the colors to a film still.
 - Move, resize and lock layers. Fine-tune the type, grain and lighting, then save the look as a preset.
 - Resume a draft across devices with automatic cloud saving, or save alternate versions in your library.

@@ -594,16 +594,31 @@ button.search,
   max-height: 62%;
   margin: 5px;
 }
-.thumb.t2 {
+.thumb.thumb--premiere {
+  background-color: #0b0b1859;
+  background-blend-mode: multiply;
+}
+.thumb.thumb--premiere img {
+  border-radius: 5%;
+  max-height: 54%;
+  box-shadow: 0 4px 9px #000b;
+}
+.thumb.thumb--premiere::after {
+  content: "★★★★★";
+  font: 10px/1.3 sans-serif;
+  color: #00e567;
+  letter-spacing: 1px;
+}
+.thumb.thumb--editorial {
   justify-content: flex-start;
   text-align: left;
   font: 14px "DM Serif Display";
 }
-.thumb.t3 {
+.thumb.thumb--split {
   flex-direction: row;
   font-size: 12px;
 }
-.thumb.t3 img {
+.thumb.thumb--split img {
   max-width: 45%;
 }
 .colors {
@@ -863,45 +878,45 @@ button.search,
 .gallery.expanded.still {
   grid-template-columns: 1fr;
 }
-.thumb.t4,
-.thumb.t5 {
+.thumb.thumb--marquee,
+.thumb.thumb--noir {
   justify-content: flex-start;
 }
-.thumb.t4 b {
+.thumb.thumb--marquee b {
   border-block: 2px solid #ffaf54;
   padding-block: 4px;
 }
-.thumb.t5 {
+.thumb.thumb--noir {
   filter: grayscale(1);
 }
-.thumb.t6 img {
+.thumb.thumb--polaroid img {
   border: 3px solid white;
   border-bottom-width: 8px;
 }
-.thumb.t7 {
+.thumb.thumb--festival {
   outline: 1px solid #ffaf54;
   outline-offset: -5px;
 }
-.thumb.t8 {
+.thumb.thumb--panorama {
   border-block: 5px dotted black;
 }
-.thumb.t9,
-.thumb.t10 {
+.thumb.thumb--ticket,
+.thumb.thumb--archive {
   flex-direction: row;
   font-size: 12px;
 }
-.thumb.t9 img,
-.thumb.t10 img {
+.thumb.thumb--ticket img,
+.thumb.thumb--archive img {
   max-width: 40%;
 }
-.thumb.t9 b {
+.thumb.thumb--ticket b {
   border-left: 1px dashed #ffaf54;
   padding-left: 5px;
 }
-.thumb.t10 {
+.thumb.thumb--archive {
   flex-direction: row-reverse;
 }
-.thumb.t11 {
+.thumb.thumb--sunset {
   background-blend-mode: screen;
   background-color: #712540;
 }

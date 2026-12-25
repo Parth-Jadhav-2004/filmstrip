@@ -41,7 +41,7 @@ try {
   await click("Reset layer");
   await click("Layout");
   const templates = page.locator(".layouts").last().getByRole("button");
-  assert.equal(await templates.count(), 12);
+  assert.equal(await templates.count(), 13);
   for (const item of await templates.all()) await item.click();
   await click("Projects");
   await click("Save copy");

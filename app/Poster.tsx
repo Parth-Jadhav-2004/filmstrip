@@ -30,8 +30,27 @@ import {
   sizes,
   fonts,
   usesPoster,
+  filmLogo,
+  premiereEffects,
 } from "./model";
 const sans = "DM Sans Variable";
+const mono = "Space Mono";
+function watchedDate(date: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return date;
+  const day = new Date(date + "T00:00:00Z");
+  if (!Number.isFinite(day.getTime())) return date;
+  return (
+    "WATCHED " +
+    day
+      .toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      })
+      .toUpperCase()
+  );
+}
 const fontReady = Promise.all(
   fonts.map((name) =>
     document.fonts.load('40px "' + name + '"').catch(() => {}),
@@ -173,23 +192,27 @@ function Stars({
   rating,
   size,
   fill,
+  outlined = false,
 }: {
   x: number;
   y: number;
   rating: number;
   size: number;
   fill: string;
+  outlined?: boolean;
 }) {
   return (
     <Group x={x} y={y}>
       {Array.from({ length: 5 }, (_, i) => (
-        <Group x={i * size * 1.12} key={i}>
+        <Group x={i * size * (outlined ? 1.32 : 1.12)} key={i}>
           <Star
             numPoints={5}
             innerRadius={size * 0.23}
             outerRadius={size * 0.5}
-            fill={fill}
-            opacity={0.22}
+            fill={outlined ? undefined : fill}
+            stroke={outlined ? fill : undefined}
+            strokeWidth={size * 0.075}
+            opacity={outlined ? 1 : 0.22}
           />
           <Group
             clipX={-size / 2}
@@ -230,6 +253,7 @@ export default function Poster({
     show = s.show;
   const [w, h] = sizes[s.size];
   const wide = w > h,
+    premiere = !p.grid && s.template === "Premiere",
     archive = s.template === "Archive",
     ticket = s.template === "Ticket",
     split = s.template === "Split" || archive || ticket,
@@ -237,7 +261,7 @@ export default function Poster({
     center = !editor && !split;
   const withPoster = usesPoster(s.template);
   const bg = p.grid ? p.gridBackground || "" : m.still || m.poster,
-    logo = show.title ? m.logo : "";
+    logo = show.title ? filmLogo(m, s.template) : "";
   const [loaded, setLoaded] = useState<{
     sources: string[];
     imgs: Record<string, HTMLImageElement>;
@@ -290,13 +314,18 @@ export default function Poster({
     images = loaded.imgs;
   const bgImg = images[bg] || (!p.grid ? images[m.poster] : undefined),
     titleImg = logo ? images[logo] : undefined;
+  const grade = premiere ? (s.grade ?? premiereEffects.grade) / 100 : 0;
   const back = useMemo(() => {
-    if (!bgImg || (!s.blur && (p.grid || s.template !== "Noir"))) return bgImg;
+    if (!bgImg || (!grade && !s.blur && (p.grid || s.template !== "Noir")))
+      return bgImg;
     const c = Konva.Util.createCanvasElement();
     c.width = bgImg.width;
     c.height = bgImg.height;
     const ctx = c.getContext("2d")!;
     ctx.filter =
+      (grade
+        ? `saturate(${1 - grade * 0.25}) contrast(${1 + grade * 0.065}) `
+        : "") +
       (!p.grid && s.template === "Noir" ? "grayscale(1) contrast(1.2) " : "") +
       "blur(" +
       s.blur +
@@ -309,18 +338,32 @@ export default function Poster({
       c.height + 2 * s.blur,
     );
     return c;
-  }, [bgImg, s.blur, s.template, p.grid]);
-  const factor = back ? Math.max(w / back.width, h / back.height) * s.zoom : 1;
+  }, [bgImg, s.blur, s.template, p.grid, grade]);
+  // Place the sample subject beside the inset on shorter canvases.
+  const story = s.size === "Story";
+  const neon = premiere && m.still === "/film/b4.jpg";
+  const crop = neon
+    ? wide || story
+      ? 1.21
+      : 1.1
+    : premiere && !wide && m.still === "/film/b0.jpg"
+      ? 1.65
+      : 1;
+  const factor = back
+    ? Math.max(w / back.width, h / back.height) * s.zoom * crop
+    : 1;
   const bw = (back?.width || w) * factor,
     bh = (back?.height || h) * factor;
   const parts = s.parts || {};
   const face = (id: Part, def = sans) => parts[id]?.font || def;
   const titleFace = face("title", s.font);
   const hero = !p.grid && m.still === "/film/b0.jpg" && s.template === "Cinema";
-  const bx = (w - bw) / 2 + s.x,
-    by = (h - bh) / 2 - (hero ? h * 0.136 : 0) + s.y;
+  const baseY = (h - bh) / 2 - (hero ? h * 0.136 : (h * (crop - 1)) / 2);
+  const baseX = (w - bw) / 2 - (neon && !wide && !story ? w * 0.31 : 0);
+  const bx = baseX + s.x,
+    by = baseY + s.y;
   const smart = useMemo(() => {
-    if (!back || !s.auto) return { top: false, shade: 0 };
+    if (!back || (!s.auto && !premiere)) return { top: false, shade: 0 };
     const sample = Konva.Util.createCanvasElement();
     sample.width = sample.height = 32;
     const c = sample.getContext("2d")!;
@@ -357,30 +400,34 @@ export default function Poster({
       top,
       shade: Math.min(0.55, Math.max(0, 1 - 100 / Math.max(1, brightness))),
     };
-  }, [back, s.auto, withPoster, p.grid, bx, by, w, h, bw, bh]);
+  }, [back, s.auto, withPoster, p.grid, bx, by, w, h, bw, bh, premiere]);
   const title = show.title ? m.title : "";
   const meta = [
     show.year && m.year,
-    show.director && m.director,
-    show.runtime && duration(m.runtime),
+    show.director &&
+      m.director &&
+      (premiere ? "Dir. " + m.director : m.director),
+    (premiere ? s.premiereRuntime : show.runtime) && duration(m.runtime),
   ]
     .filter(Boolean)
-    .join("   •   ");
+    .join(premiere ? "  ·  " : "   •   ");
   const lower = [
-    show.date && m.date,
+    show.date && (premiere ? watchedDate(m.date) : m.date),
     show.badges && m.liked && "♥ Liked",
     show.badges && m.rewatch && "↻ Rewatch",
   ]
     .filter(Boolean)
     .join("     ");
-  const tw = split ? w * 0.49 : w * 0.87,
+  const tw = premiere && wide ? w * 0.48 : split ? w * 0.49 : w * 0.87,
     align = center ? "center" : "left";
   const titleLayout = useMemo(
     () => layoutTitle(title, titleFace, tw, s.scale),
     [title, titleFace, tw, s.scale, loadedOk],
   );
   const titleH = titleImg
-    ? Math.min(178, (tw * titleImg.height) / titleImg.width)
+    ? premiere
+      ? Math.min(150, (tw * 0.86 * titleImg.height) / titleImg.width) * s.scale
+      : Math.min(178, (tw * titleImg.height) / titleImg.width)
     : title
       ? titleLayout.height
       : 0;
@@ -403,38 +450,68 @@ export default function Poster({
         : null,
     [show.review, m.review, tw, reviewSize, h, split, reviewFace, loadedOk],
   );
-  const blockH =
-    titleH +
-    (meta ? 62 : 0) +
-    (rating ? 79 : 0) +
-    (lower ? 44 : 0) +
-    (review ? review.n * reviewSize * 1.3 + 26 : 0);
-  const mainY = split
-    ? (h - blockH) / 2
-    : (s.auto ? smart.top : editor || s.template === "Marquee")
-      ? h * (s.size === "Story" ? 0.23 : 0.18)
-      : h - blockH - (s.size === "Story" ? 440 : h * 0.121);
+  const metaY = titleH + (premiere && titleH ? 20 : 0);
+  const ratingY = metaY + (meta ? 62 : 0);
+  const starsY = ratingY + 28;
+  const lowerY = ratingY + (rating ? 79 : 0);
+  const reviewY = lowerY + (lower ? 44 : 0);
+  const blockH = reviewY + (review ? review.n * reviewSize * 1.3 + 26 : 0);
+  const creditY = h * (story ? 0.898 : 0.938);
+  // Keep the artwork anchored when details are absent. Longer reviews borrow
+  // space above the title, leaving the credit and the bottom margin intact.
+  const mainY =
+    split || (premiere && wide)
+      ? (h - blockH) / 2
+      : premiere
+        ? Math.min(h * (story ? 0.685 : 0.62), creditY - blockH - 38)
+        : (s.auto ? smart.top : editor || s.template === "Marquee")
+          ? h * (s.size === "Story" ? 0.23 : 0.18)
+          : h - blockH - (s.size === "Story" ? 440 : h * 0.121);
   const ph =
-      Math.max(
-        90,
-        Math.min(
-          split ? h * 0.66 : mainY - h * 0.18,
-          w * (split ? 0.51 : 0.72),
-        ),
-      ) * s.posterScale,
+      (premiere
+        ? wide
+          ? h * 0.69
+          : Math.min(h * (story ? 0.36 : 0.4), mainY - h * 0.1)
+        : Math.max(
+            90,
+            Math.min(
+              split ? h * 0.66 : mainY - h * 0.18,
+              w * (split ? 0.51 : 0.72),
+            ),
+          )) * s.posterScale,
     pw = (ph * 2) / 3;
-  const posterX = (archive ? w * 0.76 : split ? w * 0.241 : w * 0.5) - pw / 2,
-    posterY = split
-      ? h * 0.5 - ph / 2
-      : (mainY + h * (s.size === "Story" ? 0.15 : 0.05) - ph) / 2;
+  const posterX =
+      (premiere && wide
+        ? w * 0.25
+        : archive
+          ? w * 0.76
+          : split
+            ? w * 0.241
+            : w * 0.5) -
+      pw / 2,
+    posterY =
+      split || (premiere && wide)
+        ? h * 0.5 - ph / 2
+        : premiere
+          ? mainY - ph - (story ? 42 : 30)
+          : (mainY + h * (s.size === "Story" ? 0.15 : 0.05) - ph) / 2;
   const footer = p.grid ? p.credit : m.user;
   const mark = images[letterboxdMark];
-  const markWidth = mark ? (28 * mark.width) / mark.height : 0;
+  const markH = premiere && footer ? 16 : 28;
+  const markWidth = mark ? (markH * mark.width) / mark.height : 0;
+  const credit =
+    premiere && footer ? "letterboxd.com/" + footer.replace(/^@/, "") : "";
+  const creditFont = face("credit", mono);
+  const creditSize = fit(credit, creditFont, 25, tw - markWidth - 8);
+  measure.font = creditSize + 'px "' + creditFont + '"';
+  const creditWidth = credit ? measure.measureText(credit).width + 8 : 0;
   const note = !loadedOk
     ? "Loading artwork…"
     : sources.some(
           (u) =>
-            !images[u] && (p.grid || u !== m.poster || withPoster || !bgImg),
+            !images[u] &&
+            !(premiere && u === logo && title) &&
+            (p.grid || u !== m.poster || withPoster || !bgImg),
         )
       ? "Image unavailable. Choose another image."
       : !p.grid && review?.cut
@@ -554,15 +631,14 @@ export default function Poster({
       },
     };
   }
-  const header = p.grid ? p.subheading : show.header ? s.label : "";
+  const header = p.grid
+    ? p.subheading
+    : !premiere && show.header
+      ? s.label
+      : "";
   const headerY = (!p.grid && s.size === "Story" ? 0.155 : 0.082) * h;
-  let top = titleH;
-  const metaY = top;
-  if (meta) top += 62;
-  const starsY = top + 28;
-  if (rating) top += 79;
-  const lowerY = top;
-  if (lower) top += 44;
+  const shadow = (s.shadow ?? premiereEffects.shadow) / 100;
+  const radius = premiere ? pw * 0.043 : s.template === "Polaroid" ? 0 : 13;
   const columns = wide ? 4 : 2,
     rows = 4 / columns;
   const gridH = (h * (s.size === "Story" ? 0.585 : 0.71)) / rows,
@@ -578,12 +654,7 @@ export default function Poster({
             image={back}
             width={bw}
             height={bh}
-            {...draggable(
-              (w - bw) / 2,
-              (h - bh) / 2 - (hero ? h * 0.136 : 0),
-              "x",
-              "y",
-            )}
+            {...draggable(baseX, baseY, "x", "y")}
           />
         )}
         <Group listening={false}>
@@ -607,20 +678,37 @@ export default function Poster({
               height={h}
               fillLinearGradientStartPoint={{ x: 0, y: 0 }}
               fillLinearGradientEndPoint={{ x: 0, y: h }}
-              fillLinearGradientColorStops={[
-                0,
-                "rgba(0,0,0,.31)",
-                0.26,
-                "rgba(0,0,0,0)",
-                0.45,
-                "rgba(0,0,0,0)",
-                0.74,
-                "rgba(0,0,0,.59)",
-                0.86,
-                hero ? "rgba(9,6,5,1)" : "rgba(0,0,0,.78)",
-                1,
-                hero ? "rgba(9,6,5,1)" : "rgba(0,0,0,.94)",
-              ]}
+              fillLinearGradientColorStops={
+                premiere
+                  ? [
+                      0,
+                      "rgba(7,8,21,.16)",
+                      0.25,
+                      "rgba(7,8,21,0)",
+                      wide ? 0.35 : mainY / h - 0.16,
+                      "rgba(7,8,21,.12)",
+                      wide ? 0.5 : mainY / h + 0.05,
+                      "rgba(7,8,21,.7)",
+                      0.88,
+                      "rgba(4,7,16,.82)",
+                      1,
+                      "rgba(4,7,16,.61)",
+                    ]
+                  : [
+                      0,
+                      "rgba(0,0,0,.31)",
+                      0.26,
+                      "rgba(0,0,0,0)",
+                      0.45,
+                      "rgba(0,0,0,0)",
+                      0.74,
+                      "rgba(0,0,0,.59)",
+                      0.86,
+                      hero ? "rgba(9,6,5,1)" : "rgba(0,0,0,.78)",
+                      1,
+                      hero ? "rgba(9,6,5,1)" : "rgba(0,0,0,.94)",
+                    ]
+              }
             />
           )}
           {(!p.grid || back) && (
@@ -630,12 +718,19 @@ export default function Poster({
               fill={s.base}
               opacity={Math.min(
                 0.98,
-                s.dark / 120 + (editor || withPoster ? 0.32 : 0),
+                premiere
+                  ? s.dark / 170
+                  : s.dark / 120 + (editor || withPoster ? 0.32 : 0),
               )}
             />
           )}
           {smart.shade > 0 && (
-            <Rect width={w} height={h} fill="black" opacity={smart.shade} />
+            <Rect
+              width={w}
+              height={h}
+              fill="black"
+              opacity={premiere ? smart.shade * 0.45 : smart.shade}
+            />
           )}
           <Rect
             width={w}
@@ -864,18 +959,41 @@ export default function Poster({
                     fill="#fff9ed"
                   />
                 )}
+                {premiere && shadow > 0 && (
+                  <Rect
+                    width={pw}
+                    height={ph}
+                    cornerRadius={radius}
+                    fill="#040611"
+                    shadowColor="#01020a"
+                    shadowBlur={pw * 0.13}
+                    shadowOffsetY={pw * 0.074}
+                    shadowOpacity={shadow}
+                  />
+                )}
                 <Picture
                   image={images[m.poster]}
                   width={pw}
                   height={ph}
-                  cornerRadius={s.template === "Polaroid" ? 0 : 13}
-                  shadowBlur={40}
-                  shadowOpacity={0.5}
+                  cornerRadius={radius}
+                  shadowBlur={premiere ? pw * 0.036 : 40}
+                  shadowOffsetY={premiere ? pw * 0.024 : 0}
+                  shadowOpacity={premiere ? shadow : 0.5}
+                  stroke={premiere ? "#ffffff30" : undefined}
+                  strokeWidth={1.5}
                 />
               </Group>
             )}
             <Group
-              x={(archive ? w * 0.065 : split ? w * 0.46 : (w - tw) / 2) + s.tx}
+              x={
+                (premiere && wide
+                  ? w * 0.46
+                  : archive
+                    ? w * 0.065
+                    : split
+                      ? w * 0.46
+                      : (w - tw) / 2) + s.tx
+              }
               y={mainY + s.ty}
             >
               {titleImg ? (
@@ -889,6 +1007,9 @@ export default function Poster({
                 >
                   <Picture
                     image={titleImg}
+                    shadowColor={premiere ? "black" : undefined}
+                    shadowBlur={premiere ? 12 : 0}
+                    shadowOffsetY={premiere ? 4 : 0}
                     height={titleH}
                     width={(titleH * titleImg.width) / titleImg.height}
                   />
@@ -912,7 +1033,7 @@ export default function Poster({
                   <Text
                     {...type("meta")}
                     text={meta}
-                    fontSize={fit(meta, face("meta"), 36, tw)}
+                    fontSize={fit(meta, face("meta"), premiere ? 32 : 36, tw)}
                     width={tw}
                     align={align}
                   />
@@ -921,10 +1042,13 @@ export default function Poster({
               {rating && (
                 <Group {...layer("rating", 0, starsY)}>
                   <Stars
-                    x={center ? tw / 2 - 2.24 * 54 : 27}
+                    x={
+                      center ? tw / 2 - (premiere ? 2.64 * 48 : 2.24 * 54) : 27
+                    }
                     y={0}
                     rating={m.rating}
-                    size={54}
+                    outlined={premiere}
+                    size={premiere ? 48 : 54}
                     fill={parts.rating?.color || s.accent}
                   />
                 </Group>
@@ -932,16 +1056,21 @@ export default function Poster({
               {lower && (
                 <Group {...layer("badges", 0, lowerY)}>
                   <Text
-                    {...type("badges")}
+                    {...type("badges", premiere ? mono : sans)}
                     text={lower}
-                    fontSize={27}
+                    letterSpacing={premiere ? 4 : 0}
+                    fontSize={
+                      premiere
+                        ? fit(lower, face("badges", mono), 25, tw, 4)
+                        : 27
+                    }
                     width={tw}
                     align={align}
                   />
                 </Group>
               )}
               {review && (
-                <Group {...layer("review", 0, top + 16)}>
+                <Group {...layer("review", 0, reviewY + 16)}>
                   <Text
                     {...type("review")}
                     text={review.text}
@@ -960,32 +1089,34 @@ export default function Poster({
             {...layer(
               "credit",
               w / 2,
-              h *
-                (s.size === "Story"
-                  ? 0.811
-                  : !p.grid && s.template === "Panorama"
-                    ? 0.9
-                    : 0.946),
+              premiere
+                ? creditY
+                : h *
+                    (s.size === "Story"
+                      ? 0.811
+                      : !p.grid && s.template === "Panorama"
+                        ? 0.9
+                        : 0.946),
             )}
           >
             {mark && (
               <Picture
                 image={mark}
-                x={-markWidth / 2}
-                y={-14}
+                x={-(markWidth + creditWidth) / 2}
+                y={-markH / 2}
                 width={markWidth}
-                height={28}
+                height={markH}
               />
             )}
             {footer && (
               <Text
-                {...type("credit")}
-                text={"@" + footer.replace(/^@/, "")}
-                x={-w / 2}
-                y={19}
+                {...type("credit", premiere ? mono : sans)}
+                text={credit || "@" + footer.replace(/^@/, "")}
+                x={-w / 2 + (premiere ? (markWidth + 8) / 2 : 0)}
+                y={premiere ? -creditSize / 2 : 19}
                 width={w}
                 align="center"
-                fontSize={27}
+                fontSize={premiere ? creditSize : 27}
               />
             )}
           </Group>

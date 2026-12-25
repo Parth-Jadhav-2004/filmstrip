@@ -98,7 +98,7 @@ try {
         );
       }, n);
     await page.goto(base + "/templates", { waitUntil: "commit" });
-    await tileWait(12);
+    await tileWait(13);
     timings.templates = await page.evaluate(() =>
       Math.round(
         performance.now() -

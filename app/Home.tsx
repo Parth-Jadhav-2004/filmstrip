@@ -72,7 +72,7 @@ function Templates({
   const list = [
     looks[m.look],
     ...templates.filter((t) => t !== looks[m.look]),
-  ].slice(0, all ? 12 : 6);
+  ].slice(0, all ? templates.length : 6);
   return (
     <section className="shelf">
       <div className="row">

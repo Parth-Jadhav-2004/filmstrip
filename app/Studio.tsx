@@ -79,6 +79,9 @@ import {
   stylePreset,
   restoreStyle,
   usesPoster,
+  filmLogo,
+  premiereEffects,
+  templateStyle,
   positions,
 } from "./model";
 import { monthLog, monthName, type MonthLog } from "./monthLog";
@@ -400,6 +403,8 @@ export default function Studio({
     m = p.films[idx],
     size = sizes[s.size];
   const [loadingArt, setLoadingArt] = useState(false);
+  const premiere = !p.grid && s.template === "Premiere";
+  const logo = filmLogo(m, s.template);
   const canLoadArt =
     !m.galleryLoaded && (/^\d+$/.test(m.id) || (!m.id && !!m.title));
   // Render search artwork immediately. Late responses must preserve edits,
@@ -453,6 +458,8 @@ export default function Studio({
           posters: [
             ...new Set([...(f.posters ?? []), ...(details.posters ?? [])]),
           ],
+          logos: [...new Set([...(f.logos ?? []), ...(details.logos ?? [])])],
+          languages: { ...details.languages, ...f.languages },
         };
         return { ...current, films: [next, ...current.films.slice(1)] };
       });
@@ -461,7 +468,7 @@ export default function Studio({
       cancelled = true;
     };
   }, [p.grid, m.needsDetails, m.id, m.type, m.link, lookupTitle]);
-  async function moreArt() {
+  async function moreArt(automatic = false) {
     if (!canLoadArt || loadingArt) return;
     setLoadingArt(true);
     try {
@@ -469,7 +476,11 @@ export default function Studio({
       if (!result.id) throw Error("Film unavailable");
       update((current) => {
         const f = current.films[idx];
-        if (f.id !== m.id || f.type !== m.type || f.title !== m.title)
+        if (
+          f.id !== m.id ||
+          f.type !== m.type ||
+          (!m.id && f.title !== m.title)
+        )
           return current;
         const films = [...current.films];
         const merge = (a: string[], b: string[]) => [...new Set([...a, ...b])];
@@ -480,17 +491,44 @@ export default function Studio({
           posters: merge(f.posters, result.posters),
           stills: merge(f.stills, result.stills),
           logos: merge(f.logos, result.logos),
-          languages: result.languages,
+          languages: { ...f.languages, ...result.languages },
           galleryLoaded: true,
         };
         return { ...current, films };
       });
     } catch {
-      say("More artwork is temporarily unavailable. Try again shortly.");
+      say(
+        automatic
+          ? "Logo unavailable. Using title text."
+          : "More artwork is temporarily unavailable. Try again shortly.",
+      );
     } finally {
       setLoadingArt(false);
     }
   }
+  // Fetch the gallery once per film, leaving manual retries available on failure.
+  const attempted = useRef("");
+  const wantsLogo =
+    ready &&
+    premiere &&
+    s.show.title &&
+    !logo &&
+    !m.preferText &&
+    canLoadArt &&
+    !!m.id;
+  const galleryKey = m.type + ":" + (m.id || m.title);
+  useEffect(() => {
+    if (!wantsLogo) {
+      attempted.current = "";
+    } else if (!loadingArt && attempted.current !== galleryKey) {
+      attempted.current = galleryKey;
+      void moreArt(true);
+    }
+  }, [wantsLogo, galleryKey, loadingArt]);
+  const artworkNote =
+    wantsLogo && (loadingArt || attempted.current !== galleryKey)
+      ? "Loading film logo…"
+      : note;
   const layers: Partial<Record<Part, string>> = p.grid
     ? {
         grid: "Film grid",
@@ -500,12 +538,12 @@ export default function Studio({
       }
     : {
         ...(usesPoster(s.template) && m.poster ? { poster: "Poster" } : {}),
-        ...(m.logo ? { logo: "Logo" } : { title: "Title" }),
+        ...(logo ? { logo: "Logo" } : { title: "Title" }),
         meta: "Film details",
         rating: "Rating",
         badges: "Date & badges",
         review: "Review",
-        header: "Top label",
+        ...(!premiere && { header: "Top label" }),
         credit: "Credit",
       };
   const current = layers[part] ? part : (Object.keys(layers)[0] as Part);
@@ -560,11 +598,13 @@ export default function Studio({
         films: [{ ...movie, user: member.credit }, blank, blank, blank],
         gridBackground: undefined,
         credit: member.credit,
-        style: {
-          ...initialStyle,
-          size: s.size,
-          template: movie.poster && movie.still ? "Classic" : "Cinema",
-        },
+        style: premiere
+          ? { ...s, ...positions }
+          : {
+              ...initialStyle,
+              size: s.size,
+              template: movie.poster && movie.still ? "Classic" : "Cinema",
+            },
       });
       focusSlot(0);
       choose(movie.still ? "still" : "poster");
@@ -801,7 +841,7 @@ export default function Studio({
     close();
   }
   function preview(target: "preview" | "export") {
-    if (!stage.current || note.startsWith("Loading"))
+    if (!stage.current || artworkNote.startsWith("Loading"))
       return say("Please wait for the artwork.");
     if (target === "export" && p.grid && p.films.some((f) => !f.title))
       return say("Choose a film for each slot before exporting.");
@@ -860,7 +900,14 @@ export default function Studio({
       : {};
     change({
       films: p.films.map((item, i) =>
-        i === idx ? { ...m, ...extra, [key]: url } : item,
+        i === idx
+          ? {
+              ...m,
+              ...extra,
+              [key]: url,
+              ...(key === "logo" && { preferText: false }),
+            }
+          : item,
       ),
       style: {
         ...s,
@@ -942,7 +989,11 @@ export default function Studio({
   }
   const list = m[(mode + "s") as "stills" | "posters" | "logos"];
   const selectedArt =
-    mode === "poster" && !p.grid && !usesPoster(s.template) ? "" : m[mode];
+    mode === "poster" && !p.grid && !usesPoster(s.template)
+      ? ""
+      : mode === "logo"
+        ? logo
+        : m[mode];
   function gallery(all: boolean) {
     const items = list
       .map((url, index) => ({ url, index }))
@@ -1013,6 +1064,8 @@ export default function Studio({
       | "posterScale"
       | "dark"
       | "grain"
+      | "shadow"
+      | "grade"
       | "blur"
       | "vignette"
       | "reviewSize",
@@ -1026,7 +1079,7 @@ export default function Studio({
       label={label}
       min={min}
       max={max}
-      value={Math.round(s[key] * mult)}
+      value={Math.round({ ...premiereEffects, ...s }[key] * mult)}
       unit={unit}
       update={(v) => patch({ [key]: v / mult }, true)}
     />
@@ -1128,7 +1181,7 @@ export default function Studio({
         patch={patch}
         expand={mobile && !collapsed ? () => collapse(true) : undefined}
         preview={() => preview("preview")}
-        note={note}
+        note={artworkNote}
         setNote={setNote}
       />
       <Box component="aside">
@@ -1350,14 +1403,21 @@ export default function Studio({
                   ))}
                 </Box>
               )}
-              {mode === "logo" && m.logo && (
-                <Button className="action" onClick={() => film({ logo: "" })}>
+              {mode === "logo" && logo && (
+                <Button
+                  className="action"
+                  onClick={() => film({ logo: "", preferText: true })}
+                >
                   Use title text
                 </Button>
               )}
               {gallery(false)}
               {canLoadArt && (
-                <Button className="all" disabled={loadingArt} onClick={moreArt}>
+                <Button
+                  className="all"
+                  disabled={loadingArt}
+                  onClick={() => moreArt()}
+                >
                   {loadingArt ? "Loading artwork…" : "Load more artwork"}
                 </Button>
               )}
@@ -1441,14 +1501,14 @@ export default function Studio({
                 <>
                   <Title order={3}>Template</Title>
                   <Box className="layouts">
-                    {templates.map((t, i) => (
+                    {templates.map((t) => (
                       <Button
                         aria-pressed={s.template === t}
                         key={t}
-                        onClick={() => patch({ template: t, ...positions })}
+                        onClick={() => patch(templateStyle(s, t))}
                       >
                         <Box
-                          className={"thumb t" + i}
+                          className={"thumb thumb--" + t.toLowerCase()}
                           style={{
                             backgroundImage:
                               "url(" + art(m.still || m.poster) + ")",
@@ -1524,6 +1584,12 @@ export default function Studio({
               {!p.grid && range("reviewSize", "Review text", 65, 150, 100)}
               <Divider />
               <Title order={3}>Effects</Title>
+              {premiere && (
+                <>
+                  {range("grade", "Color grade", 0, 100)}
+                  {range("shadow", "Poster shadow", 0, 100)}
+                </>
+              )}
               {(!p.grid || p.gridBackground) && (
                 <>
                   {range("dark", "Darkness", 0, 95)}
@@ -1545,7 +1611,9 @@ export default function Studio({
               </Button>
               <Button
                 className="subtle"
-                onClick={() => patch(stylePreset(initialStyle))}
+                onClick={() =>
+                  patch(stylePreset(templateStyle(initialStyle, s.template)))
+                }
               >
                 <RotateCcw />
                 Reset style
@@ -1616,7 +1684,11 @@ export default function Studio({
                   data={fonts}
                   value={
                     placement.font ||
-                    (["title", "heading"].includes(current) ? s.font : fonts[2])
+                    (["title", "heading"].includes(current)
+                      ? s.font
+                      : premiere && ["credit", "badges"].includes(current)
+                        ? "Space Mono"
+                        : fonts[2])
                   }
                   onChange={(v) => adjust({ font: v || undefined })}
                 />
@@ -1663,7 +1735,7 @@ export default function Studio({
                   <Title order={3}>Film {idx + 1}</Title>
                 </>
               )}
-              {!p.grid && (
+              {!p.grid && !premiere && (
                 <TextInput
                   label="Top label"
                   placeholder="Optional"
@@ -1702,14 +1774,21 @@ export default function Studio({
               <Title order={3}>Visible elements</Title>
               <Box className="checks">
                 {(Object.keys(s.show) as (keyof Style["show"])[])
+                  .filter((k) => !premiere || k !== "header")
                   .filter((k) => !p.grid || k === "rating" || k === "credit")
                   .map((k) => (
                     <Checkbox
                       key={k}
                       label={k === "badges" ? "Like & rewatch" : k}
-                      checked={s.show[k]}
+                      checked={
+                        premiere && k === "runtime"
+                          ? !!s.premiereRuntime
+                          : s.show[k]
+                      }
                       onChange={() =>
-                        patch({ show: { ...s.show, [k]: !s.show[k] } })
+                        premiere && k === "runtime"
+                          ? patch({ premiereRuntime: !s.premiereRuntime })
+                          : patch({ show: { ...s.show, [k]: !s.show[k] } })
                       }
                     />
                   ))}
@@ -1745,7 +1824,7 @@ export default function Studio({
           p={p}
           stage={stage}
           ready={
-            !note.startsWith("Loading") &&
+            !artworkNote.startsWith("Loading") &&
             (!p.grid || p.films.every((f) => !!f.title))
           }
           close={close}

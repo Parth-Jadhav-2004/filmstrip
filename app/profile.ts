@@ -1,5 +1,12 @@
 import { z } from "zod";
-import { blank, start, type Film, type Style, type Project } from "./model";
+import {
+  blank,
+  start,
+  templateStyle,
+  type Film,
+  type Style,
+  type Project,
+} from "./model";
 export const steps = ["profile", "letterboxd", "preferences", "preview"];
 export const identity = z.object({
   display: z.string().trim().min(1).max(48),
@@ -52,7 +59,7 @@ export function compose(
     ...start,
     credit: m.credit,
     films: [{ ...film, user: m.credit }, blank, blank, blank],
-    style: { ...start.style, size: m.format, template },
+    style: { ...templateStyle(start.style, template), size: m.format },
   };
 }
 export const draftKey = (owner: string) => "filmstrip:" + owner + ":draft";
