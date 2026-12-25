@@ -1,10 +1,9 @@
 "use client";
+import { SectionLink, navigate, warmEditor } from "./navigation";
 import { Modal } from "./controls";
 import { Button } from "./ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import {
-  ArrowLeft,
-  ArrowRight,
   House,
   LibraryBig,
   Plus,
@@ -17,14 +16,8 @@ import { useState } from "react";
 import type { Member } from "./profile";
 import { saveLocal } from "./cloud";
 import type { Project } from "./model";
-export function Brand() {
-  return (
-    <a className="wordmark" href="/">
-      <img width={30} height={28} src="/filmstrip.svg" alt="" />
-      Filmstrip
-    </a>
-  );
-}
+import { Brand, useTask } from "./shared";
+export { Brand, useTask };
 export function Portrait({ m }: { m: Member }) {
   return (
     <Avatar className="portrait">
@@ -43,23 +36,23 @@ export function Bar({ m, path }: { m: Member; path: string }) {
   ] as const;
   return (
     <header className="mast">
-      <Brand />
+      <Brand section="workspace" />
       <nav className="destinations" aria-label="Studio">
         {items.map(([route, label, Icon]) => (
-          <a
+          <SectionLink
             href={"/" + route}
             key={route}
             aria-current={path === route ? "page" : undefined}
           >
             <Icon />
             {label}
-          </a>
+          </SectionLink>
         ))}
       </nav>
-      <a className="profileLink" href="/settings">
+      <SectionLink className="profileLink" href="/settings">
         <Portrait m={m} />
         <span>{m.display}</span>
-      </a>
+      </SectionLink>
     </header>
   );
 }
@@ -118,22 +111,6 @@ export function useConfirmation() {
   ) : null;
   return { confirm, prompt };
 }
-export function useTask() {
-  const [busy, setBusy] = useState(false),
-    [error, fail] = useState("");
-  async function run(fn: () => Promise<void>) {
-    setBusy(true);
-    fail("");
-    try {
-      await fn();
-    } catch (e) {
-      fail(e instanceof Error ? e.message : "Please try again.");
-    } finally {
-      setBusy(false);
-    }
-  }
-  return { busy, run, fail, error: error ? <p role="alert">{error}</p> : null };
-}
 export async function saveDraft(m: Member, project: Project) {
   const id = crypto.randomUUID();
   await saveLocal(m.owner, id, true, {
@@ -144,64 +121,7 @@ export async function saveDraft(m: Member, project: Project) {
   return id;
 }
 export async function launch(m: Member, project: Project) {
+  warmEditor();
   const id = await saveDraft(m, project);
-  location.assign("/editor/" + id);
-}
-const prints = [
-  ["b0", "2049", "Cinema", "01"],
-  ["b2", "K", "Editorial", "02"],
-  ["p3", "REPLICANT", "Archive", "03"],
-];
-export function Prints({ compact = false }: { compact?: boolean }) {
-  const [pos, move] = useState(0);
-  return (
-    <section
-      className={"showcase" + (compact ? " compact" : "")}
-      aria-label="Poster examples"
-    >
-      <div className="prints">
-        {[-1, 1, 0].map((delta) => {
-          const i = (pos + delta + 3) % 3,
-            [key, title, style, num] = prints[i];
-          return (
-            <figure key={key} className={"print paper" + i + " slot" + delta}>
-              <img src={"/film/" + key + ".jpg"} alt="" />
-              <div className="printTop">
-                <span>Blade Runner</span>
-                <span>№ {num}</span>
-              </div>
-              <b>{title}</b>
-              <figcaption>
-                Denis Villeneuve <span>2017</span>
-              </figcaption>
-            </figure>
-          );
-        })}
-      </div>
-      {!compact && (
-        <div className="printControls">
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Previous example"
-            onClick={() => move((pos + 2) % 3)}
-          >
-            <ArrowLeft />
-          </Button>
-          <span aria-live="polite">
-            {prints[pos][2]}
-            <small>{pos + 1} / 3</small>
-          </span>
-          <Button
-            variant="outline"
-            size="icon"
-            aria-label="Next example"
-            onClick={() => move((pos + 1) % 3)}
-          >
-            <ArrowRight />
-          </Button>
-        </div>
-      )}
-    </section>
-  );
+  navigate("/editor/" + id);
 }

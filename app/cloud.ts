@@ -1,4 +1,4 @@
-import { get, set, update } from "idb-keyval";
+import { get, getMany, keys, set, update } from "idb-keyval";
 import { requestLibrary, LibraryError } from "./libraryClient";
 import type { Project } from "./model";
 import { draftKey, projectPrefix } from "./profile";
@@ -19,10 +19,43 @@ function keyFor(owner: string, id: string, draft: boolean) {
   return (draft ? draftKey(owner) + ":" : projectPrefix(owner)) + id;
 }
 
-export async function openDraft(owner: string, id: string) {
+// Don't deserialize other accounts' projects (including full uploaded artwork)
+// just to find the records for this view.
+export async function localEntries<T>(owner: string, includeDrafts = false) {
+  const copies = projectPrefix(owner);
+  const drafts = draftKey(owner) + ":";
+  const wanted = (await keys()).filter(
+    (k): k is string =>
+      typeof k === "string" &&
+      (k.startsWith(copies) ||
+        (includeDrafts &&
+          (k.startsWith(drafts) ||
+            k === "filmstrip-v1" ||
+            k.startsWith("filmstrip-project-")))),
+  );
+  if (!wanted.length) return [];
+  const values = await getMany<T>(wanted);
+  const result: [string, T][] = [];
+  values.forEach((v, i) => {
+    if (v) result.push([wanted[i], v]);
+  });
+  return result;
+}
+
+export async function openDraft(
+  owner: string,
+  id: string,
+  checkedRevision?: number,
+) {
   const key = keyFor(owner, id, true);
   const local = await get<LocalItem>(key);
-  if (local?.pending || (local && !local.revision)) return local;
+  // A fresh library listing already checked this exact cloud revision.
+  // Direct URLs and stale or mismatched copies still fetch the cloud body.
+  if (
+    local &&
+    (local.pending || !local.revision || local.revision === checkedRevision)
+  )
+    return local;
   try {
     const { item, revision } = await requestLibrary({
       action: "pull",

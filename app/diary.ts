@@ -1,4 +1,3 @@
-import Papa from "papaparse";
 import { blank, type Film } from "./model";
 export async function api(path: string, signal?: AbortSignal) {
   const r = await fetch("/api/" + path, { signal });
@@ -109,6 +108,7 @@ async function diaryFile(file: File) {
   throw Error("No diary.csv or reviews.csv in this ZIP.");
 }
 export async function readDiary(input: File) {
+  const { default: Papa } = await import("papaparse");
   const file = await diaryFile(input);
   return new Promise<Film[]>((resolve, reject) => {
     if (file.size > 12e6) return reject(Error("Use a CSV smaller than 12 MB."));
@@ -160,6 +160,29 @@ export function isWatchDate(day: string) {
 // Keep reads local to one mounted account. Replacing the feed also replaces its
 // entry identities, so separate watches of one film never share personal notes.
 export function createDiary(handle: string) {
+  // Only public title queries are reusable. Diary entries and review imports
+  // carry personal notes and must never enter this cache.
+  const queries = new Map<string, { films: Film[]; expires: number }>();
+  const key = (query: string) =>
+    query.trim().replace(/\s+/g, " ").toLowerCase();
+  function cachedTitles(query: string) {
+    const hit = queries.get(key(query));
+    return hit && hit.expires > Date.now() ? hit.films : undefined;
+  }
+  async function titles(query: string, signal: AbortSignal): Promise<Film[]> {
+    const hit = cachedTitles(query);
+    if (hit) return hit;
+    const films: Film[] = await api(
+      "catalog?q=" + encodeURIComponent(query),
+      signal,
+    );
+    if (!signal.aborted && films.length) {
+      queries.delete(key(query));
+      if (queries.size >= 32) queries.delete(queries.keys().next().value!);
+      queries.set(key(query), { films, expires: Date.now() + 120_000 });
+    }
+    return films;
+  }
   let pending: Promise<Film[]> | undefined;
   let recent: Film[] | undefined;
   let expires = 0;
@@ -190,5 +213,5 @@ export function createDiary(handle: string) {
     loaded.set(film, request);
     return request;
   }
-  return { read, details };
+  return { read, details, cachedTitles, titles };
 }

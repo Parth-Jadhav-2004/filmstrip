@@ -7,14 +7,17 @@ export class LibraryError extends Error {
   }
 }
 
-export async function requestLibrary(body?: object) {
+export async function requestLibrary(body?: object, keepalive = false) {
+  const payload = body && JSON.stringify(body);
   const r = await fetch(
     "/api/library",
     body
       ? {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
+          body: payload,
+          keepalive:
+            keepalive && !!payload && new Blob([payload]).size < 64_000,
         }
       : { cache: "no-store" },
   );

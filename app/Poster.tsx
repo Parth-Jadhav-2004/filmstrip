@@ -32,6 +32,11 @@ import {
   usesPoster,
 } from "./model";
 const sans = "DM Sans Variable";
+const fontReady = Promise.all(
+  fonts.map((name) =>
+    document.fonts.load('40px "' + name + '"').catch(() => {}),
+  ),
+);
 const measure = Konva.Util.createCanvasElement().getContext("2d")!;
 const grain = Konva.Util.createCanvasElement();
 grain.width = grain.height = 240;
@@ -234,31 +239,39 @@ export default function Poster({
   const bg = p.grid ? p.gridBackground || "" : m.still || m.poster,
     logo = show.title ? m.logo : "";
   const [loaded, setLoaded] = useState<{
-    key: string;
+    sources: string[];
     imgs: Record<string, HTMLImageElement>;
-  }>({ key: "", imgs: {} });
+  }>({ sources: [], imgs: {} });
+  // Compare only image strings. Text and position edits also replace the
+  // films array and must not serialize multi-megabyte uploaded data URLs.
+  const [first, second, third, fourth] = p.grid
+    ? p.films.map((f) => f.poster || f.still)
+    : [m.poster, logo];
   const sources = useMemo(
     () =>
       Array.from(
         new Set([
           show.credit ? letterboxdMark : "",
-          ...(p.grid
-            ? [bg, ...p.films.map((f) => f.poster || f.still)]
-            : [bg, m.poster, logo]),
+          bg,
+          first,
+          second,
+          third,
+          fourth,
         ]),
       ).filter(Boolean),
-    [p.grid, p.films, bg, show.credit, m.poster, logo],
+    [bg, show.credit, first, second, third, fourth],
   );
-  const key = JSON.stringify(sources);
   useEffect(() => {
     let alive = true;
-    const urls = JSON.parse(key) as string[];
+    if (loaded.sources === sources) return;
     const imgs: Record<string, HTMLImageElement> = {};
     Promise.all([
-      ...fonts.map((name) =>
-        document.fonts.load('40px "' + name + '"').catch(() => {}),
-      ),
-      ...urls.map(async (url) => {
+      fontReady,
+      ...sources.map(async (url) => {
+        if (loaded.imgs[url]) {
+          imgs[url] = loaded.imgs[url];
+          return;
+        }
         const img = Konva.Util.createImageElement();
         img.src = art(url);
         try {
@@ -267,13 +280,13 @@ export default function Poster({
         } catch {}
       }),
     ]).then(() => {
-      if (alive) setLoaded({ key, imgs });
+      if (alive) setLoaded({ sources, imgs });
     });
     return () => {
       alive = false;
     };
-  }, [key]);
-  const loadedOk = loaded.key === key,
+  }, [sources, loaded]);
+  const loadedOk = loaded.sources === sources,
     images = loaded.imgs;
   const bgImg = images[bg] || (!p.grid ? images[m.poster] : undefined),
     titleImg = logo ? images[logo] : undefined;
@@ -373,19 +386,23 @@ export default function Poster({
       : 0;
   const rating = show.rating && !!m.rating,
     reviewSize = 34 * s.reviewSize;
-  const review =
-    show.review && m.review
-      ? wrap(
-          m.review,
-          tw * 0.96,
-          reviewSize,
-          Math.max(
-            1,
-            Math.floor((h * (split ? 0.31 : 0.145)) / (reviewSize * 1.3)),
-          ),
-          face("review"),
-        )
-      : null;
+  const reviewFace = face("review");
+  const review = useMemo(
+    () =>
+      show.review && m.review
+        ? wrap(
+            m.review,
+            tw * 0.96,
+            reviewSize,
+            Math.max(
+              1,
+              Math.floor((h * (split ? 0.31 : 0.145)) / (reviewSize * 1.3)),
+            ),
+            reviewFace,
+          )
+        : null,
+    [show.review, m.review, tw, reviewSize, h, split, reviewFace, loadedOk],
+  );
   const blockH =
     titleH +
     (meta ? 62 : 0) +

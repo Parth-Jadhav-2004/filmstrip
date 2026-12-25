@@ -11,7 +11,7 @@ import {
   Anchor,
 } from "./ui/editor";
 import { useState, useRef, useEffect } from "react";
-import { entries, set, del } from "idb-keyval";
+import { set, del } from "idb-keyval";
 import dynamic from "next/dynamic";
 import { Download, CloudUpload } from "lucide-react";
 import type Konva from "konva";
@@ -29,7 +29,7 @@ type Account = {
 };
 import { projectPrefix } from "./profile";
 import { requestLibrary } from "./libraryClient";
-import { saveLocal, syncItem, syncWarning } from "./cloud";
+import { localEntries, saveLocal, syncItem, syncWarning } from "./cloud";
 function Batch({
   items,
   finish,
@@ -121,13 +121,8 @@ export function Library({
   const [editing, edit] = useState(""),
     [newName, rename] = useState("");
   async function reload() {
-    const data = await entries<string, Saved>();
-    local(
-      data
-        .filter(([k]) => typeof k === "string" && k.startsWith(prefix))
-        .map(([, v]) => v)
-        .sort((a, b) => b.modified - a.modified),
-    );
+    const data = await localEntries<Saved>(owner);
+    local(data.map(([, v]) => v).sort((a, b) => b.modified - a.modified));
   }
   async function run(fn: () => Promise<void>) {
     setBusy(true);

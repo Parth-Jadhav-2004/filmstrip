@@ -54,7 +54,11 @@ export async function testArchive(db, call, identity) {
     offline = true;
     assert.equal((await run()).failed, 1);
     offline = false;
-    rows = [film(2, "2025-12-29", 5), film(4, "2026-01-01")];
+    rows = [
+      film(2, "2025-12-29", 3),
+      film(2, "2025-12-29", 5),
+      film(4, "2026-01-01"),
+    ];
     assert.equal((await run()).failed, 0);
     rows = [film(4, "2026-01-01")];
     assert.equal((await get("cinema")).films.length, 1);

@@ -10,7 +10,7 @@ import {
 } from "./ui/editor";
 import { useEffect, useRef, useState } from "react";
 import { Search, LoaderCircle, Film as Movie } from "lucide-react";
-import { art, type Film } from "./model";
+import { thumbnail, type Film } from "./model";
 import { Modal, UploadButton } from "./controls";
 import { api, enrich, type createDiary, readDiary } from "./diary";
 
@@ -100,13 +100,15 @@ export function Source({
       const name = url ? url.pathname.split("/")[1] : text.trim();
       const films: Film[] = ownDiary
         ? await ownDiary.read(refresh)
-        : await api(
-            review
-              ? "review?url=" + encodeURIComponent(raw)
-              : (diary ? "diary?user=" : "catalog?q=") +
-                  encodeURIComponent(name),
-            controller.signal,
-          );
+        : !diary && flow
+          ? await flow.titles(name, controller.signal)
+          : await api(
+              review
+                ? "review?url=" + encodeURIComponent(raw)
+                : (diary ? "diary?user=" : "catalog?q=") +
+                    encodeURIComponent(name),
+              controller.signal,
+            );
       if (id !== seq.current) return;
       if (!films.length)
         error(diary ? "No recent diary entries found." : "No titles found.");
@@ -120,9 +122,13 @@ export function Source({
   }
   useEffect(() => {
     if (diary || q.trim().length < 2) return;
+    if (flow?.cachedTitles(q)) {
+      void search(q);
+      return;
+    }
     searchTimer.current = setTimeout(() => search(q), 420);
     return () => clearTimeout(searchTimer.current);
-  }, [q, diary]);
+  }, [q, diary, flow]);
   async function upload(file: File) {
     const id = ++seq.current;
     setBusy(true);
@@ -168,7 +174,7 @@ export function Source({
     const enriched = await Promise.all(
       films.map((f) => {
         if (films.length === 4 && f.poster) return { ...f, needsDetails: true };
-        if (!diary && (f.poster || f.still))
+        if ((!diary || (f.date && /^\d+$/.test(f.id))) && (f.poster || f.still))
           return { ...f, needsDetails: true };
         return ownDiary ? ownDiary.details(f) : enrich(f, diary);
       }),
@@ -318,7 +324,7 @@ export function Source({
                     loading="lazy"
                     onError={(e) => (e.currentTarget.style.opacity = "0")}
                     onLoad={(e) => (e.currentTarget.style.opacity = "1")}
-                    src={art(f.poster)}
+                    src={thumbnail(f.poster)}
                     alt=""
                   />
                 ) : (

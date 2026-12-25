@@ -15,15 +15,16 @@ import {
   Checkbox,
   Textarea,
 } from "./ui/editor";
+import { SectionLink, navigate, clientScreen } from "./navigation";
 import { createDiary, enrich, loadGallery } from "./diary";
 import { CalendarDays, UserRound, LoaderCircle } from "lucide-react";
 import { compose, type Member } from "./profile";
 import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
-import { demo } from "./model";
+import { demo, thumbnail } from "./model";
 import { Library } from "./Library";
 import { resolution, still, motion } from "./export";
-import dynamic from "next/dynamic";
-import { useEffect, useMemo, useRef, useState } from "react";
+import Poster from "./Poster";
+import { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
 import { Util } from "konva/lib/Util";
 import { get, set } from "idb-keyval";
@@ -81,8 +82,7 @@ import {
   positions,
 } from "./model";
 import { monthLog, monthName, type MonthLog } from "./monthLog";
-const Monthly = dynamic(() => import("./Monthly"), { ssr: false });
-const Poster = dynamic(() => import("./Poster"), { ssr: false });
+const Monthly = clientScreen(() => import("./Monthly"), "monthly story");
 const tabs = {
   Film: FilmIcon,
   Layout: PanelsTopLeft,
@@ -344,7 +344,17 @@ function Workspace({
     </Box>
   );
 }
-export default function Studio({ member, id }: { member: Member; id: string }) {
+export default function Studio({
+  member,
+  id,
+  checked,
+  flow,
+}: {
+  flow: ReturnType<typeof createDiary>;
+  member: Member;
+  id: string;
+  checked?: { id: string; revision?: number; at: number };
+}) {
   const restored = useRef<Project | null>(null);
   const [mobile, setMobile] = useState(false);
   const [collapsed, collapse] = useState(false);
@@ -394,15 +404,18 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     !m.galleryLoaded && (/^\d+$/.test(m.id) || (!m.id && !!m.title));
   // Render search artwork immediately. Late responses must preserve edits,
   // including uploaded artwork, and never change another film or grid slot.
+  // A display title edit doesn't change which catalog ID we are loading.
+  const lookupTitle = m.id ? "" : m.title;
   useEffect(() => {
     if (p.grid || !m.needsDetails) return;
     let cancelled = false;
     async function resolveDetails() {
-      let details = await enrich(m, !m.id);
+      const fromDiary = !!m.date || !m.id;
+      let details = await enrich(m, fromDiary);
       if (details === m && !cancelled) {
         // A burst of searches may temporarily take priority over credits.
         await new Promise((resolve) => setTimeout(resolve, 3000));
-        if (!cancelled) details = await enrich(m, !m.id);
+        if (!cancelled) details = await enrich(m, fromDiary);
       }
       return details;
     }
@@ -415,7 +428,8 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
           !f.needsDetails ||
           f.id !== m.id ||
           f.type !== m.type ||
-          f.title !== m.title
+          (!m.id && f.title !== m.title) ||
+          f.link !== m.link
         )
           return current;
         const next = {
@@ -429,9 +443,16 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
           runtime:
             f.runtime === m.runtime ? details.runtime || f.runtime : f.runtime,
           still: f.still || details.still,
-          poster: f.poster || details.poster,
-          stills: [...new Set([...f.stills, ...details.stills])],
-          posters: [...new Set([...f.posters, ...details.posters])],
+          poster:
+            m.date && f.poster === m.poster
+              ? details.poster || f.poster
+              : f.poster || details.poster,
+          stills: [
+            ...new Set([...(f.stills ?? []), ...(details.stills ?? [])]),
+          ],
+          posters: [
+            ...new Set([...(f.posters ?? []), ...(details.posters ?? [])]),
+          ],
         };
         return { ...current, films: [next, ...current.films.slice(1)] };
       });
@@ -439,7 +460,7 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     return () => {
       cancelled = true;
     };
-  }, [p.grid, m.needsDetails, m.id, m.type, m.title]);
+  }, [p.grid, m.needsDetails, m.id, m.type, m.link, lookupTitle]);
   async function moreArt() {
     if (!canLoadArt || loadingArt) return;
     setLoadingArt(true);
@@ -495,7 +516,6 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
   const video = format === "webm",
     out = resolution(size[0], size[1], video ? "0" : edge);
   const handle = member.handle;
-  const flow = useMemo(() => createDiary(handle), [handle, member.owner]);
   const [suggestion, recommend] = useState<MonthLog>();
   useEffect(() => {
     recommend(undefined);
@@ -558,7 +578,16 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
   }
   useEffect(() => {
     let active = true;
-    Promise.all([openDraft(member.owner, id), get("styles:" + member.owner)])
+    Promise.all([
+      openDraft(
+        member.owner,
+        id,
+        checked?.id === id && Date.now() - checked.at < 5000
+          ? checked.revision
+          : undefined,
+      ),
+      get("styles:" + member.owner),
+    ])
       .then(([data, stored]) => {
         if (!active) return;
         if (!data && id !== "default") {
@@ -601,6 +630,22 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
       say("Unable to save presets."),
     );
   }, [presets, ready, missing, member.owner]);
+  // Client navigation unmounts the editor without a pagehide event.
+  const flush = useRef<() => Promise<void>>(async () => {});
+  const waitingForDetails = useRef(false);
+  useEffect(
+    () => () => {
+      void flush.current().catch(() => {});
+    },
+    [],
+  );
+  function leave(href: string) {
+    // Commit the latest keystroke before another screen can read this draft.
+    void flush.current().then(
+      () => navigate(href),
+      () => say("Save failed. Please try again."),
+    );
+  }
   useEffect(() => {
     if (!ready || missing) return;
     let active = true;
@@ -647,8 +692,15 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
         }
       }
     };
+    flush.current = persist;
     const timer = setTimeout(write, 220);
-    const cloud = setTimeout(upload, 1100);
+    // Send a new draft as soon as its metadata is ready. If the catalog
+    // stalls, the usual debounce still saves the partially loaded draft.
+    const resolving = !p.grid && !!p.films[0].needsDetails;
+    const readyToSync =
+      !resolving && (restored.current === p || waitingForDetails.current);
+    waitingForDetails.current = resolving;
+    const cloud = setTimeout(upload, readyToSync ? 0 : 1100);
     window.addEventListener("pagehide", write);
     window.addEventListener("online", upload);
     return () => {
@@ -938,7 +990,11 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
               aria-pressed={selectedArt === url}
               onClick={() => applyArt(mode, url)}
             >
-              <Image src={art(url)} loading="lazy" alt="" />
+              <Image
+                src={selectedArt === url ? art(url) : thumbnail(url)}
+                loading="lazy"
+                alt=""
+              />
               {selectedArt === url && (
                 <Box component="span">
                   <Check />
@@ -985,9 +1041,9 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
   if (missing)
     return (
       <Box className="boot">
-        <Anchor href="/library">
+        <SectionLink href="/library">
           Couldn’t open this draft. Return to library
-        </Anchor>
+        </SectionLink>
       </Box>
     );
   if (!ready) return <Box className="boot">Filmstrip</Box>;
@@ -999,14 +1055,18 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     >
       <Anchor ref={downloadLink} hidden aria-hidden tabIndex={-1} />
       <Box component="header" className="topbar">
-        <Anchor
+        <SectionLink
           href="/dashboard"
+          onNavigate={(event) => {
+            event.preventDefault();
+            leave("/dashboard");
+          }}
           aria-label="Filmstrip dashboard"
           className="brand"
         >
           <Image src="/filmstrip.svg" alt="" width={30} height={28} />
           Filmstrip
-        </Anchor>
+        </SectionLink>
         <Box component="i" />
         <Box component="span" className="subtitle">
           {p.grid ? p.heading : m.title || "Poster Studio"}
@@ -1187,10 +1247,7 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
                     </Box>
                   </Button>
                 ) : (
-                  <Button
-                    className="action"
-                    onClick={() => location.assign("/settings")}
-                  >
+                  <Button className="action" onClick={() => leave("/settings")}>
                     <UserRound />
                     Link Letterboxd
                   </Button>

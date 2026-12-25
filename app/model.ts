@@ -197,6 +197,12 @@ export const start: Project = {
 export const letterboxdMark = "/letterboxd-dots.svg";
 export const art = (u: string) =>
   u && u.startsWith("https://") ? "/api/image?src=" + encodeURIComponent(u) : u;
+// Only reduce the display URL for small tiles. The project stores the
+// original reference for editing, artwork selection and full-size exports.
+export function thumbnail(url: string) {
+  if (!url?.startsWith("https://image.tmdb.org/t/p/")) return art(url);
+  return art(url.replace("/w780/", "/w185/").replace("/w1280/", "/w300/"));
+}
 export function duration(v: string) {
   const n = Number(v);
   return !n

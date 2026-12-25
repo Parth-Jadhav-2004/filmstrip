@@ -18,7 +18,15 @@ import {
   useTask,
 } from "./kit";
 import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
-import { type Member, steps, compose, looks } from "./profile";
+import { navigate, warmEditor } from "./navigation";
+import {
+  type Member,
+  identity,
+  preferences,
+  steps,
+  compose,
+  looks,
+} from "./profile";
 import { type Project, type Film, art, demo, sizes } from "./model";
 import { enrich, getDiary } from "./diary";
 import { requestLibrary } from "./libraryClient";
@@ -98,21 +106,39 @@ export function Setup({
   member,
   index,
   admin,
+  onboarding,
+  onSettings,
 }: {
   member: Member;
   index: number;
   admin?: boolean;
+  onSettings?: (m: Member) => void;
+  onboarding?: {
+    advance: (next: Member, entries?: Film[]) => void;
+    done: (id: string | null) => Promise<void>;
+    retry: () => void;
+    saving: boolean;
+    failure: string;
+    entries?: Film[];
+    suggestedHandle?: string;
+  };
 }) {
   const { user } = useUser();
   const { openUserProfile } = useClerk();
   const { confirm, prompt } = useConfirmation();
   const settings = index === -1;
-  const [m, set] = useState(member),
+  const [m, set] = useState(() => ({
+      ...member,
+      handle: onboarding?.suggestedHandle ?? member.handle,
+    })),
     [found, show] = useState<Film[] | null>(null),
     [film, choose] = useState(demo),
     [search, open] = useState(false),
     [loading, load] = useState(index === 3 && !!m.handle);
   const [status, say] = useState("");
+  const selected = useRef(false);
+  const draft = useRef<{ film: Film; id: string } | null>(null);
+  const entries = onboarding?.entries;
   const { busy, run, error, fail } = useTask();
   const handle = m.handle
     .trim()
@@ -125,13 +151,14 @@ export function Setup({
     set((current) => ({ ...current, ...data }));
   };
   useEffect(() => {
+    if (index === 2) void import("./Poster").catch(() => {});
     if (index !== 3 || !member.handle) return;
     let live = true;
-    getDiary(member.handle)
+    (entries ? Promise.resolve(entries) : getDiary(member.handle))
       .then(async (entries) => {
         if (entries[0]) {
           const latest = await enrich(entries[0], true);
-          if (live) choose(latest);
+          if (live && !selected.current) choose(latest);
         }
       })
       .catch(() => {
@@ -144,7 +171,7 @@ export function Setup({
     return () => {
       live = false;
     };
-  }, [index, member.handle]);
+  }, [index, member.handle, entries]);
   const project = compose(m, film);
   const check = () =>
     run(async () => {
@@ -167,31 +194,45 @@ export function Setup({
         ))
       )
         return;
-      if (settings) await requestLibrary({ ...m, action: "settings" });
-      const data = await requestLibrary({
+      if (onboarding)
+        return onboarding.advance(
+          { ...m, handle: user },
+          user ? (found ?? undefined) : undefined,
+        );
+      await requestLibrary({ ...m, action: "settings" });
+      await requestLibrary({
+        owner: m.owner,
         action: "letterboxd",
         letterboxd: user,
       });
-      location.assign(settings ? "/settings" : data.next);
+      const updated = { ...m, ...identity.parse(m), handle: user };
+      set(updated);
+      onSettings?.(updated);
+      show(null);
+      say("Changes saved.");
     });
   }
   function save(edit = false) {
     if (index === 1) return found ? connect(handle) : check();
     return run(async () => {
-      const id =
-        index === 3 && (edit || film !== demo)
-          ? await saveDraft(m, project)
-          : null;
-      const result = await requestLibrary({
-        ...m,
-        action: settings ? "settings" : steps[index],
-      });
-      if (settings) {
-        say("Changes saved.");
-        return;
+      if (onboarding && index < 3) {
+        if (index === 0 && !identity.safeParse(m).success)
+          throw Error("Check your display name, credit and photo.");
+        return onboarding.advance(m);
       }
-      if (edit && id) return location.assign("/editor/" + id);
-      location.assign(result.next);
+      if (onboarding) {
+        if (edit) warmEditor();
+        if ((edit || film !== demo) && draft.current?.film !== film)
+          draft.current = { film, id: await saveDraft(m, project) };
+        return onboarding.done(edit ? draft.current!.id : null);
+      }
+      await requestLibrary({ ...m, action: "settings" });
+      onSettings?.({
+        ...member,
+        ...identity.parse(m),
+        ...preferences.parse(m),
+      });
+      say("Changes saved.");
     });
   }
   const photo = useRef<HTMLInputElement>(null);
@@ -340,7 +381,7 @@ export function Setup({
             <span className={"sample sample" + i}>
               <img
                 alt=""
-                src={"/film/" + ["p3", "b0", "b2", "p4", "b5"][i] + ".jpg"}
+                src={"/previews/" + ["p3", "b0", "b2", "p4", "b5"][i] + ".webp"}
               />
               <b>2049</b>
             </span>
@@ -417,7 +458,7 @@ export function Setup({
               </p>
               <Button
                 variant="outline"
-                disabled={loading}
+                disabled={busy}
                 onClick={() => open(true)}
               >
                 <Search />
@@ -439,24 +480,52 @@ export function Setup({
           {index === 1 && diary}
           {index === 3 && <Preview project={project} />}
           {status && <p role="status">{status}</p>}
+          {onboarding?.saving && <small role="status">Saving progress…</small>}
+          {onboarding?.failure && (
+            <div role="alert">
+              {onboarding.failure}
+              <Button
+                type="button"
+                variant="outline"
+                onClick={onboarding.retry}
+              >
+                Retry save
+              </Button>
+            </div>
+          )}
           <div className="actions">
             {index > 0 && (
-              <Button asChild variant="outline" size="icon">
-                <a aria-label="Back" href={"/onboarding/" + steps[index - 1]}>
-                  <ArrowLeft />
-                </a>
+              <Button
+                aria-label="Back"
+                type="button"
+                disabled={busy}
+                variant="outline"
+                size="icon"
+                onClick={() => navigate("/onboarding/" + steps[index - 1])}
+              >
+                <ArrowLeft />
               </Button>
             )}
-            <Button type="submit" disabled={busy || loading} className="cta">
-              {settings
-                ? "Save changes"
-                : index === 1
-                  ? found
-                    ? "Connect profile"
-                    : "Check profile"
-                  : index === 3
-                    ? "Open dashboard"
-                    : "Continue"}
+            <Button
+              type="submit"
+              disabled={busy || !!onboarding?.failure}
+              className="cta"
+            >
+              {busy
+                ? index === 3
+                  ? "Opening…"
+                  : index === 1
+                    ? "Checking…"
+                    : "Saving…"
+                : settings
+                  ? "Save changes"
+                  : index === 1
+                    ? found
+                      ? "Connect profile"
+                      : "Check profile"
+                    : index === 3
+                      ? "Open dashboard"
+                      : "Continue"}
               <ArrowRight />
             </Button>
           </div>
@@ -474,7 +543,8 @@ export function Setup({
             <Button
               type="button"
               variant="outline"
-              disabled={busy || loading}
+              disabled={busy || loading || !!onboarding?.failure}
+              onPointerEnter={warmEditor}
               onClick={() => save(true)}
             >
               Edit my first poster
@@ -496,6 +566,8 @@ export function Setup({
           diary={false}
           close={() => open(false)}
           pick={(films) => {
+            selected.current = true;
+            load(false);
             choose(films[0]);
             open(false);
           }}

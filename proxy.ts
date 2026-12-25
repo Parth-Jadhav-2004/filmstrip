@@ -1,8 +1,18 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
 import { parsePublishableKey } from "@clerk/shared/keys";
-import { NextRequest, type NextFetchEvent } from "next/server";
+import { NextRequest, NextResponse, type NextFetchEvent } from "next/server";
 
 const authenticate = clerkMiddleware(async (auth, req) => {
+  // Guest HTML is static. The private route resolves the member's actual
+  // destination, including any unfinished setup, after Clerk verifies them.
+  if (
+    /^\/(?:login|signup|forgot-password|forgot-username)?$/.test(
+      req.nextUrl.pathname,
+    ) &&
+    (await auth()).userId
+  ) {
+    return NextResponse.redirect(new URL("/dashboard", req.url));
+  }
   // The diary scheduler authenticates its own bearer token.
   if (
     req.nextUrl.pathname.startsWith("/api/") &&

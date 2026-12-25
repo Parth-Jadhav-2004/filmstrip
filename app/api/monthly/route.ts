@@ -159,10 +159,15 @@ export async function GET(req: NextRequest) {
       // Never mark an interrupted or unauthorized response as a complete month.
     }
   }
-  const feed = await publicFeed(user);
+  const [feed, profile] = await Promise.all([
+    publicFeed(user),
+    member().catch(() => {
+      console.error("Monthly account lookup unavailable.");
+      return null;
+    }),
+  ]);
   const films = feed.ok ? diaryEntries(await feed.json()) : [];
   try {
-    const profile = await member();
     if (
       profile &&
       profile.step === steps.length &&

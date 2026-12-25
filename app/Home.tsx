@@ -1,11 +1,10 @@
 "use client";
-import { useState, useEffect, useMemo, useRef } from "react";
-import dynamic from "next/dynamic";
-import type Konva from "konva";
-import { entries, set, del, get } from "idb-keyval";
-import { Library } from "./Library";
+import { useState, useEffect, useRef } from "react";
+import { SectionLink, navigate, warmEditor, clientScreen } from "./navigation";
+import { set, del, get } from "idb-keyval";
 import {
   syncItem,
+  localEntries,
   syncWarning,
   type CloudRecord,
   type LocalItem,
@@ -29,7 +28,7 @@ import {
   type Member,
 } from "./profile";
 import {
-  art,
+  thumbnail,
   blank,
   demo,
   templates,
@@ -37,11 +36,14 @@ import {
   type Project,
   type Style,
 } from "./model";
-import { createDiary } from "./diary";
+import type { createDiary } from "./diary";
 import { Source } from "./Source";
 
-const Monthly = dynamic(() => import("./Monthly"), { ssr: false });
-const Poster = dynamic(() => import("./Poster"), { ssr: false });
+const Monthly = clientScreen(() => import("./Monthly"), "monthly story");
+const Library = clientScreen(
+  async () => ({ default: (await import("./Library")).Library }),
+  "projects",
+);
 type Item = LocalItem & { id: string };
 type Tile = Omit<Item, "project"> & { project?: Project };
 function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
@@ -71,26 +73,18 @@ function Templates({
     looks[m.look],
     ...templates.filter((t) => t !== looks[m.look]),
   ].slice(0, all ? 12 : 6);
-  const [pics, show] = useState<string[]>([]);
-  const stage = useRef<Konva.Stage>(null);
-  const i = pics.length;
-  const movie = {
-    ...demo,
-    still: demo.stills[[0, 2, 5, 3, 8, 6][i % 6]],
-    poster: demo.posters[i % 6],
-  };
   return (
     <section className="shelf">
       <div className="row">
         <h2>{all ? "All templates" : "Recommended templates"}</h2>
         {!all && (
-          <a href="/templates">
+          <SectionLink href="/templates">
             View all <ArrowRight />
-          </a>
+          </SectionLink>
         )}
       </div>
       <div className="tiles">
-        {list.map((t, j) => (
+        {list.map((t) => (
           <Button
             key={t}
             className="tile"
@@ -98,36 +92,27 @@ function Templates({
             variant="ghost"
             onClick={() => select(t)}
           >
-            {pics[j] ? <img src={pics[j]} alt="" /> : <Skeleton />}
+            <img
+              src={"/templates/" + t.toLowerCase() + ".webp"}
+              width={302}
+              height={378}
+              alt=""
+            />
             {t}
           </Button>
         ))}
       </div>
-      {i < list.length && (
-        <div className="offline-render" aria-hidden>
-          <Poster
-            key={i}
-            project={compose({ ...m, format: "Portrait" }, movie, list[i])}
-            stageRef={stage}
-            change={() => {}}
-            onState={(note) => {
-              if (!note.startsWith("Loading") && stage.current) {
-                const url = stage.current
-                  .getLayers()[0]
-                  .toDataURL({ pixelRatio: 0.28, mimeType: "image/jpeg" });
-                show((p) => (p.length === i ? [...p, url] : p));
-              }
-            }}
-          />
-        </div>
-      )}
     </section>
   );
 }
 export default function Home({
   member: m,
   path,
+  openDraft,
+  flow,
 }: {
+  flow: ReturnType<typeof createDiary>;
+  openDraft: (id: string, revision?: number) => void;
   member: Member;
   path: string;
 }) {
@@ -139,14 +124,17 @@ export default function Home({
   const [mode, open] = useState<"grid" | "single" | "import" | null>(null);
   const [template, select] = useState<Style["template"]>(looks[m.look]);
   const { busy, run, error, fail } = useTask();
-  const flow = useMemo(() => createDiary(m.handle), [m.handle, m.owner]);
   const [loading, setLoading] = useState(true);
   const [manage, toggle] = useState(false);
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
+  const lastRefresh = useRef(0);
+  const checked = useRef(new Map<string, number>());
   async function refresh() {
-    let data = await entries<string, Item>();
+    lastRefresh.current = Date.now();
+    checked.current.clear();
+    let data = await localEntries<Item>(m.owner, true);
     const drafts = draftKey(m.owner) + ":";
     const filtered = (prefix: string) =>
       data
@@ -157,9 +145,11 @@ export default function Home({
         .map(([k, v]) => ({ ...v, id: k.slice(prefix.length) }))
         .sort((a, b) => b.modified - a.modified);
     const copies = projectPrefix(m.owner);
-    store(filtered(drafts));
-    list(filtered(copies));
-    setLoading(false);
+    const localDrafts = filtered(drafts),
+      localCopies = filtered(copies);
+    store(localDrafts);
+    list(localCopies);
+    if (localDrafts.length || localCopies.length) setLoading(false);
     old(
       data.filter(
         ([k, v]) =>
@@ -170,12 +160,12 @@ export default function Home({
     );
     // Retry pending writes left by a closed editor or a disconnected device.
     let retried = false;
-    for (const prefix of [drafts, copies]) {
-      for (const item of filtered(prefix)) {
+    for (const records of [localDrafts, localCopies]) {
+      for (const item of records) {
         if (!item.pending) continue;
         retried = true;
         try {
-          await syncItem(m.owner, item.id, prefix === drafts);
+          await syncItem(m.owner, item.id, records === localDrafts);
         } catch (e) {
           fail(syncWarning(e));
         }
@@ -183,25 +173,40 @@ export default function Home({
     }
     try {
       const cloud = await requestLibrary({ action: "list", owner: m.owner });
-      if (retried) data = await entries<string, Item>();
-      store(mergeCloud(filtered(drafts), cloud.drafts));
-      list(mergeCloud(filtered(copies), cloud.projects));
+      if (retried) data = await localEntries<Item>(m.owner, true);
+      checked.current = new Map(
+        cloud.drafts.map((row: CloudRecord) => [row.id, row.modified]),
+      );
+      store(mergeCloud(retried ? filtered(drafts) : localDrafts, cloud.drafts));
+      list(
+        mergeCloud(retried ? filtered(copies) : localCopies, cloud.projects),
+      );
     } catch {
+      lastRefresh.current = 0;
       fail("Cloud library unavailable. Showing projects on this device.");
+    } finally {
+      setLoading(false);
     }
   }
   useEffect(() => {
-    if (dash || library)
+    if ((dash || library) && Date.now() - lastRefresh.current >= 30_000)
       refresh().catch(() => fail("Device storage is unavailable."));
     if (dash && m.handle)
       flow
         .read()
-        .then(update)
+        .then((entries) => {
+          warn(false);
+          update(entries);
+        })
         .catch(() => {
           warn(true);
           update([]);
         });
-  }, []);
+  }, [dash, library, flow]);
+  useEffect(() => {
+    open(null);
+    toggle(false);
+  }, [path]);
   async function migrate() {
     if (
       !(await confirm(
@@ -254,19 +259,19 @@ export default function Home({
           style={{ order: m.kind === kind ? -1 : i }}
           onClick={() => {
             select(looks[m.look]);
-            if (i === 2) location.assign("/monthly");
+            if (i === 2) navigate("/monthly");
             else open(i ? "grid" : "single");
           }}
         >
           <span aria-hidden className="formatArt">
             {i === 0 ? (
               <>
-                <img src="/film/b0.jpg" alt="" />
+                <img src="/previews/b0.webp" alt="" />
                 <b>2049</b>
               </>
             ) : i === 1 ? (
               ["b5", "b2", "b3", "p4"].map((src) => (
-                <img alt="" src={"/film/" + src + ".jpg"} key={src} />
+                <img alt="" src={"/previews/" + src + ".webp"} key={src} />
               ))
             ) : (
               <>
@@ -276,7 +281,7 @@ export default function Home({
                     .toUpperCase()}
                 </b>
                 {["b0", "p4", "b2", "p3", "b3", "b5"].map((src) => (
-                  <img alt="" src={"/film/" + src + ".jpg"} key={src} />
+                  <img alt="" src={"/previews/" + src + ".webp"} key={src} />
                 ))}
               </>
             )}
@@ -297,9 +302,9 @@ export default function Home({
         <div className="row">
           <h2>{copies ? "Saved projects" : "Continue editing"}</h2>
           {dash && (
-            <a href="/library">
+            <SectionLink href="/library">
               View library <ArrowRight />
-            </a>
+            </SectionLink>
           )}
         </div>
         <div className="tiles">
@@ -310,13 +315,16 @@ export default function Home({
               (p?.grid ? p.heading : p?.films[0].title) ||
               "Untitled";
             const src =
-              item.thumb || (p && art(p.films[0].still || p.films[0].poster));
+              item.thumb ||
+              (p && thumbnail(p.films[0].still || p.films[0].poster));
             return (
               <div className="work" key={id}>
                 <Button
                   variant="ghost"
                   className="tile"
                   size="bare"
+                  onPointerEnter={warmEditor}
+                  onFocus={warmEditor}
                   onClick={() =>
                     copies
                       ? run(async () => {
@@ -331,7 +339,12 @@ export default function Home({
                             ).project;
                           await launch(m, project);
                         })
-                      : location.assign("/editor/" + id)
+                      : openDraft(
+                          id,
+                          Date.now() - lastRefresh.current < 30_000
+                            ? checked.current.get(id)
+                            : undefined,
+                        )
                   }
                 >
                   {src ? (
@@ -431,6 +444,8 @@ export default function Home({
               </Button>
               <Button
                 variant="ghost"
+                onPointerEnter={warmEditor}
+                onFocus={warmEditor}
                 onClick={() => run(() => launch(m, compose(m, demo)))}
               >
                 Edit sample poster <ArrowUpRight />
@@ -442,9 +457,9 @@ export default function Home({
           <section className="shelf recentWatches">
             <div className="row">
               <h2>Recent watches</h2>
-              <a href="/monthly">
+              <SectionLink href="/monthly">
                 Monthly story <ArrowRight />
-              </a>
+              </SectionLink>
             </div>
             {recent === null ? (
               <Skeleton className="h-32" />
@@ -457,14 +472,24 @@ export default function Home({
                     size="bare"
                     className="tile"
                     disabled={busy}
+                    onPointerEnter={warmEditor}
+                    onFocus={warmEditor}
                     onClick={() =>
                       run(async () =>
-                        launch(m, compose(m, await flow.details(f))),
+                        launch(
+                          m,
+                          compose(
+                            m,
+                            f.poster && /^\d+$/.test(f.id)
+                              ? { ...blank, ...f, needsDetails: true }
+                              : await flow.details(f),
+                          ),
+                        ),
                       )
                     }
                   >
                     {f.poster ? (
-                      <img alt="" src={art(f.poster)} />
+                      <img alt="" src={thumbnail(f.poster)} />
                     ) : (
                       <Skeleton />
                     )}
@@ -500,7 +525,7 @@ export default function Home({
             <h2>Your next design starts here.</h2>
             <p>Drafts and saved copies sync to your account as you work.</p>
             <Button asChild>
-              <a href="/create">Create a design</a>
+              <SectionLink href="/create">Create a design</SectionLink>
             </Button>
           </div>
         )}
@@ -548,7 +573,7 @@ export default function Home({
         <Monthly
           handle={m.handle}
           defaultCredit={m.credit}
-          close={() => location.assign("/dashboard")}
+          close={() => navigate("/dashboard")}
         />
       )}
     </div>

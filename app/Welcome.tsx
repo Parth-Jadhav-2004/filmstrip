@@ -1,5 +1,7 @@
 "use client";
-import { Brand, Prints, useTask } from "./kit";
+import { usePathname } from "next/navigation";
+import { SectionLink } from "./navigation";
+import { Brand, Prints, useTask } from "./shared";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -9,17 +11,21 @@ import { useAuth, useSignIn, useSignUp } from "@clerk/nextjs";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { useForm } from "react-hook-form";
 import { requestLibrary } from "./libraryClient";
-export function Landing() {
+export function Welcome() {
+  const mode = usePathname().slice(1).replace(/\/$/, "") as Mode;
+  return mode ? <Auth key={mode} mode={mode} /> : <Landing />;
+}
+function Landing() {
   return (
     <div className="frame publicPage">
       <header className="mast">
-        <Brand />
+        <Brand section="guest" />
         <div className="row">
           <Button asChild variant="ghost">
-            <a href="/login">Log in</a>
+            <SectionLink href="/login">Log in</SectionLink>
           </Button>
           <Button asChild variant="outline">
-            <a href="/signup">Sign up</a>
+            <SectionLink href="/signup">Sign up</SectionLink>
           </Button>
         </div>
       </header>
@@ -35,9 +41,9 @@ export function Landing() {
             monthly stories.
           </p>
           <Button className="cta" asChild>
-            <a href="/signup">
+            <SectionLink href="/signup">
               Get started <ArrowRight />
-            </a>
+            </SectionLink>
           </Button>
         </div>
         <Prints />
@@ -222,10 +228,10 @@ export function Auth({ mode }: { mode: Mode }) {
   return (
     <div className="frame">
       <header className="mast">
-        <Brand />
-        <a href={login ? "/signup" : "/login"}>
+        <Brand section="guest" />
+        <SectionLink href={login ? "/signup" : "/login"}>
           {login ? "Create account" : "Log in"}
-        </a>
+        </SectionLink>
       </header>
       <main className="split auth">
         <div className="authArt">
@@ -355,8 +361,12 @@ export function Auth({ mode }: { mode: Mode }) {
           )}
           {step === "start" && login && (
             <p className="recoveryLinks">
-              <a href="/forgot-username">Forgot username?</a>
-              <a href="/forgot-password">Forgot password?</a>
+              <SectionLink href="/forgot-username">
+                Forgot username?
+              </SectionLink>
+              <SectionLink href="/forgot-password">
+                Forgot password?
+              </SectionLink>
             </p>
           )}
           {step !== "start" ? (
@@ -365,14 +375,14 @@ export function Auth({ mode }: { mode: Mode }) {
             </p>
           ) : recovery ? (
             <p>
-              <a href="/login">Back to log in</a>
+              <SectionLink href="/login">Back to log in</SectionLink>
             </p>
           ) : (
             <p>
               {login ? "New to Filmstrip? " : "Already have an account? "}
-              <a href={login ? "/signup" : "/login"}>
+              <SectionLink href={login ? "/signup" : "/login"}>
                 {login ? "Sign up" : "Log in"}
-              </a>
+              </SectionLink>
             </p>
           )}
         </form>

@@ -25,20 +25,32 @@ export async function saveDiary(
   owner?: string,
 ) {
   const handle = user.toLowerCase();
-  // Recheck the link in the write itself in case it changed during the RSS request.
-  const statements = films.map((f) => ({
-    sql: `INSERT INTO diary_entries(owner,handle,entry_key,watched,film)
-   SELECT owner,lower(handle),?,?,? FROM diary_profiles WHERE lower(handle)=? ${owner ? "AND owner=?" : ""}
+  // Postgres cannot update a conflict target twice in one INSERT. Retain
+  // the final version of each permalink, including distinct repeat watches.
+  const entries = new Map(
+    films.map((f) => [f.link || JSON.stringify([f.date, f.title, f.year]), f]),
+  );
+  const rows = Array.from(entries, ([key, f]) => [
+    key,
+    f.date,
+    JSON.stringify(f),
+  ]);
+  const statements: Parameters<Database["batch"]>[0] = [];
+  // Stay below SQLite's parameter limit and recheck the profile link in
+  // the write itself in case it changed during the RSS request.
+  for (let i = 0; i < rows.length; i += 200) {
+    const chunk = rows.slice(i, i + 200);
+    statements.push({
+      sql: `WITH incoming(entry_key,watched,film) AS (VALUES ${chunk.map(() => "(?,?,?)").join(",")})
+   INSERT INTO diary_entries(owner,handle,entry_key,watched,film)
+   SELECT p.owner,lower(p.handle),i.entry_key,i.watched,i.film
+   FROM diary_profiles p CROSS JOIN incoming i
+   WHERE lower(p.handle)=? ${owner ? "AND p.owner=?" : ""}
    ON CONFLICT(owner,handle,entry_key) DO UPDATE SET watched=excluded.watched, film=excluded.film
    WHERE diary_entries.watched<>excluded.watched OR diary_entries.film<>excluded.film`,
-    args: [
-      f.link || JSON.stringify([f.date, f.title, f.year]),
-      f.date,
-      JSON.stringify(f),
-      handle,
-      ...(owner ? [owner] : []),
-    ] as (number | string)[],
-  }));
+      args: [...chunk.flat(), handle, ...(owner ? [owner] : [])],
+    });
+  }
   // Only the scheduled run marks the whole profile group complete for this UTC day.
   if (!owner)
     statements.push({
