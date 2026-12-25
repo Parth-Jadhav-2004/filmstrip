@@ -1,6 +1,6 @@
 <div align="center">
 
-# Filmstrip
+# <img src="public/filmstrip.svg" width="34" height="32" align="middle" alt=""> Filmstrip
 
 **Turn a film you love, your last four watches, or a month of movies into a poster you can share.**
 
