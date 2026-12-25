@@ -102,6 +102,8 @@ function check({
 const invalidCode =
   "That code is incorrect or expired. Check your email or request a new code.";
 
+const minimumPasswordLength = 8;
+
 export function Auth({ mode }: { mode: Mode }) {
   const login = mode === "login",
     signup = mode === "signup";
@@ -333,7 +335,7 @@ export function Auth({ mode }: { mode: Mode }) {
                   required
                   type={visible ? "text" : "password"}
                   autoComplete={login ? "current-password" : "new-password"}
-                  minLength={login ? undefined : 15}
+                  minLength={login ? undefined : minimumPasswordLength}
                   {...register("password")}
                 />
                 <Button
@@ -346,7 +348,9 @@ export function Auth({ mode }: { mode: Mode }) {
                   {visible ? <EyeOff /> : <Eye />}
                 </Button>
               </div>
-              {!login && <small>Use at least 15 characters.</small>}
+              {!login && (
+                <small>Use at least {minimumPasswordLength} characters.</small>
+              )}
             </div>
           )}
           {signup && <div id="clerk-captcha" />}

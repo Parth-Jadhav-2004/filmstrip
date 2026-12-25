@@ -54,7 +54,17 @@ try {
   await checkCredentialsForm(true);
   await page.getByLabel("Username").fill(name);
   await page.getByLabel("Recovery email").fill(email);
-  await page.getByLabel("Password", { exact: true }).fill(password);
+  const passwordField = page.getByLabel("Password", { exact: true });
+  await page.getByText("Use at least 8 characters.", { exact: true }).waitFor();
+  await passwordField.pressSequentially(password.slice(0, 7));
+  assert(await passwordField.evaluate((field) => field.validity.tooShort));
+  await click("Create account");
+  assert.equal(new URL(page.url()).pathname, "/signup");
+  assert.equal(await page.getByLabel("Verification code").count(), 0);
+  await passwordField.pressSequentially(password[7]);
+  assert(await passwordField.evaluate((field) => field.validity.valid));
+  // The Clerk development instance can enforce a stricter password policy.
+  await passwordField.fill(password);
   await click("Create account");
   await verifyCode(page);
   await page.waitForURL("**/onboarding/profile");
