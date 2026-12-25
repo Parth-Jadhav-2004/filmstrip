@@ -5,6 +5,7 @@
 amplify.local.json
 .test-*
 story-examples/
+docs/screenshots/
 CineCard-Studio-Report.*
 .agents/
 .clerk/
