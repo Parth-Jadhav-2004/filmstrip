@@ -58,7 +58,7 @@ jobs:
             if (process.env.PREVIEW_SECRET)
               jobs.push(sync("https://preview-hbia--filmstrip.amplify.app", process.env.PREVIEW_SECRET));
             if (process.env.PRODUCTION_SECRET)
-              jobs.push(sync("https://filmstrip.parthjadhav.dev", process.env.PRODUCTION_SECRET));
+              jobs.push(sync("https://filmstrip.amplify.app", process.env.PRODUCTION_SECRET));
             const results = await Promise.allSettled(jobs);
             if (!jobs.length || results.some(result => result.status === "rejected"))
               throw Error("Check the diary sync endpoints and secrets.");
