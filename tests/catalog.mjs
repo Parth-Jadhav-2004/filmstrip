@@ -63,6 +63,22 @@ try {
   );
   assert(same.every((value) => value === "ok"));
   assert.equal(count, 1);
+  // Delay the first reservation after the DB has assigned the slot.
+  // A late reservation must go back into the queue before dispatch.
+  let reservations = 0;
+  const delayed = createCatalog(async () => ({
+    async execute(statement) {
+      const result = await store.execute(statement);
+      if (
+        statement.sql.includes("INSERT INTO catalog_pacing") &&
+        ++reservations === 1
+      )
+        await new Promise((resolve) => setTimeout(resolve, 150));
+      return result;
+    },
+  }));
+  await delayed("tmdb", "search", "delayed", async () => "ok");
+  assert.equal(reservations, 2);
   const times = [];
   await Promise.all(
     Array.from({ length: 200 }, (_, i) =>

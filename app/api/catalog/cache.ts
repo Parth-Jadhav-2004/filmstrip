@@ -31,7 +31,7 @@ export function metric(
   kind: Kind,
   value = 1,
 ) {
-  count(event,provider,kind,value);
+  count(event, provider, kind, value);
   console.info(
     JSON.stringify({ service: "catalog", event, provider, kind, value }),
   );
@@ -54,9 +54,10 @@ export function createCatalog(connect: () => Promise<Database> = database) {
     load: () => Promise<T>,
   ) {
     // Leave a small margin for timer and database jitter.
-    const spacing = provider === "tmdb" ? Math.ceil(1000 / rate) + 3 : 250;
+    const spacing = provider === "tmdb" ? Math.ceil(1060 / rate) : 250;
     const deadline = Date.now() + (kind === "search" ? 11000 : 3000);
-    for (let attempt = 0; ; attempt++) {
+    let retried = false;
+    for (;;) {
       const now = Date.now();
       // A single atomic write gives each instance a distinct time slot. Never
       // hold a DB connection or transaction while waiting on a timer or HTTP.
@@ -89,7 +90,15 @@ export function createCatalog(connect: () => Promise<Database> = database) {
         if (Number(state.blocked_until) > now)
           throw new Error("Provider paused");
       }
-      if (Date.now() - target > 250) throw new Error("Missed slot");
+      // A delayed DB reply or timer can compress consecutive reservations
+      // into the same second. Rejoin the queue instead of sending a burst.
+      const late = Date.now() - target;
+      if (provider === "tmdb" && late >= spacing * rate - 1000) {
+        if (Date.now() >= deadline) throw new Error("Missed slot");
+        metric("rescheduled", provider, kind);
+        continue;
+      }
+      if (provider === "cinemeta" && late > 250) throw new Error("Missed slot");
       metric("request", provider, kind);
       try {
         return await load();
@@ -103,7 +112,8 @@ export function createCatalog(connect: () => Promise<Database> = database) {
           sql: "UPDATE catalog_pacing SET blocked_until=?,next_slot=? WHERE provider=? AND blocked_until < ?",
           args: [until, until, provider, until],
         });
-        if (attempt || delay > 1500 || until > deadline) throw error;
+        if (retried || delay > 1500 || until > deadline) throw error;
+        retried = true;
         await sleep(delay + Math.random() * 100);
       }
     }
