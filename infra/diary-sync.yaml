@@ -1,0 +1,51 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Transform: AWS::Serverless-2016-10-31
+Description: Filmstrip daily Letterboxd diary sync
+Parameters:
+  AppOrigin:
+    Type: String
+    AllowedPattern: 'https://[A-Za-z0-9.-]+'
+  SyncSecret:
+    Type: String
+    NoEcho: true
+    MinLength: 32
+Resources:
+  DailyDiary:
+    Type: AWS::Serverless::Function
+    Properties:
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 900
+      Environment:
+        Variables:
+          ORIGIN: !Ref AppOrigin
+          SYNC_SECRET: !Ref SyncSecret
+      Events:
+        Midnight:
+          Type: ScheduleV2
+          Properties:
+            ScheduleExpression: 'cron(0 0 * * ? *)'
+            ScheduleExpressionTimezone: UTC
+            FlexibleTimeWindow:
+              Mode: 'OFF'
+      InlineCode: |
+        exports.handler = async () => {
+          let after = "", total = 0, failed = 0;
+          do {
+            const url = new URL("/api/diary/sync", process.env.ORIGIN);
+            url.searchParams.set("after", after);
+            const response = await fetch(url, {
+              method: "POST",
+              redirect: "error",
+              signal: AbortSignal.timeout(45000),
+              headers: {Authorization: "Bearer " + process.env.SYNC_SECRET}
+            });
+            if (!response.ok) throw Error("Diary sync HTTP " + response.status);
+            const batch = await response.json();
+            total += batch.processed;
+            failed += batch.failed;
+            after = batch.next;
+          } while (after);
+          console.log({total, failed});
+          if (failed) throw Error("One or more diary feeds are unavailable");
+        };

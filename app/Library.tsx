@@ -1,0 +1,451 @@
+"use client";
+
+import {
+  Box,
+  ToolButton as Button,
+  Text,
+  TextInput,
+  Image,
+  Checkbox,
+  Title,
+  Anchor,
+} from "./ui/editor";
+import { useState, useRef, useEffect } from "react";
+import { entries, set, del } from "idb-keyval";
+import dynamic from "next/dynamic";
+import { Download, CloudUpload } from "lucide-react";
+import type Konva from "konva";
+import { Modal } from "./controls";
+import { still } from "./export";
+import { start as sampleProject, type Project } from "./model";
+const Poster = dynamic(() => import("./Poster"), { ssr: false });
+type RecordInfo = { name: string; id: string; modified: number };
+type Saved = RecordInfo & { project: Project; thumb: string };
+type Account = {
+  name?: string;
+  hosted: boolean;
+  projects: RecordInfo[];
+  letterboxd: string;
+};
+import { projectPrefix } from "./profile";
+export async function requestLibrary(body?: object) {
+  const r = await fetch(
+    "/api/library",
+    body
+      ? {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        }
+      : { cache: "no-store" },
+  );
+  const data = await r.json();
+  if (!r.ok) throw Error(data.error);
+  return data;
+}
+function Batch({
+  items,
+  finish,
+}: {
+  items: Saved[];
+  finish: (message: string) => void;
+}) {
+  const [i, next] = useState(0),
+    stage = useRef<Konva.Stage>(null),
+    link = useRef<HTMLAnchorElement>(null);
+  const files = useRef<Record<string, Uint8Array>>({}),
+    working = useRef(-1);
+  const item = items[i];
+  async function render(note: string) {
+    if (note.startsWith("Loading") || working.current === i || !stage.current)
+      return;
+    working.current = i;
+    try {
+      if (note.includes("unavailable")) throw Error();
+      const blob = await still(stage.current.getLayers()[0], "png", "0");
+      if (!blob) throw Error();
+      files.current[
+        i + 1 + "-" + item.name.replace(/[^\p{L}\p{N}]+/gu, "-") + ".png"
+      ] = new Uint8Array(await blob.arrayBuffer());
+      if (i + 1 < items.length) return next(i + 1);
+      const { zipSync } = await import("fflate");
+      const url = URL.createObjectURL(
+        new Blob([new Uint8Array(zipSync(files.current, { level: 0 }))], {
+          type: "application/zip",
+        }),
+      );
+      if (link.current) {
+        link.current.href = url;
+        link.current.click();
+      }
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+      finish("ZIP exported");
+    } catch {
+      finish("Batch failed. Check artwork in " + item.name);
+    }
+  }
+  return (
+    <>
+      <Text role="status">
+        Rendering {i + 1} / {items.length}
+      </Text>
+      <Anchor hidden ref={link} download="filmstrip.zip" />
+      <Box className="offline-render" aria-hidden>
+        <Poster
+          key={item.id}
+          stageRef={stage}
+          project={item.project}
+          change={() => {}}
+          onState={render}
+        />
+      </Box>
+    </>
+  );
+}
+export function Library({
+  owner,
+
+  p = sampleProject,
+  stage,
+  close,
+  load,
+  ready,
+}: {
+  owner: string;
+  p?: Project;
+  stage?: React.RefObject<Konva.Stage | null>;
+  close: () => void;
+  load: (p: Project) => void;
+  ready?: boolean;
+}) {
+  const prefix = projectPrefix(owner);
+  const [list, local] = useState<Saved[]>([]),
+    [account, setAccount] = useState<Account>(),
+    [tab, view] = useState("Device");
+
+  const [name, title] = useState(
+    (p.grid ? p.heading : p.films[0].title).slice(0, 80),
+  );
+  const [message, say] = useState(""),
+    [busy, setBusy] = useState(false),
+    [selected, select] = useState<string[]>([]),
+    [batch, start] = useState<Saved[]>([]);
+  const [pending, confirm] = useState("");
+  const [editing, edit] = useState(""),
+    [newName, rename] = useState("");
+  async function reload() {
+    const data = await entries<string, Saved>();
+    local(
+      data
+        .filter(([k]) => typeof k === "string" && k.startsWith(prefix))
+        .map(([, v]) => v)
+        .sort((a, b) => b.modified - a.modified),
+    );
+  }
+  async function run(fn: () => Promise<void>) {
+    setBusy(true);
+    say("");
+    confirm("");
+    try {
+      await fn();
+    } catch (e) {
+      say(e instanceof Error ? e.message : "Storage unavailable.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  useEffect(() => {
+    reload().catch(() => say("Local storage unavailable"));
+  }, []);
+  async function refresh() {
+    const info: Account = await requestLibrary();
+
+    setAccount(info);
+  }
+  function save(id = crypto.randomUUID() as string, label = name) {
+    return run(async () => {
+      if (!stage?.current || !ready)
+        throw Error("Wait for artwork and fill all slots first.");
+      const thumb = stage.current
+        .getLayers()[0]
+        .toDataURL({ pixelRatio: 0.12, mimeType: "image/jpeg" });
+      await set(prefix + id, {
+        id,
+        name: label.trim(),
+        thumb,
+        project: p,
+        modified: Date.now(),
+      });
+      await reload();
+      say("Saved on this device");
+    });
+  }
+  function verify(key: string, label: string, fn: () => void) {
+    return (
+      <Button
+        disabled={busy}
+        className="subtle"
+        onClick={() => (pending === key ? fn() : confirm(key))}
+      >
+        {pending === key ? "Confirm" : label}
+      </Button>
+    );
+  }
+  return (
+    <Modal title="Projects" close={close}>
+      <Box className="segment">
+        {["Device", "Account"].map((k) => (
+          <Button
+            key={k}
+            disabled={busy || !!batch.length}
+            aria-pressed={tab === k}
+            onClick={() => {
+              view(k);
+              say("");
+              confirm("");
+              if (k === "Account") run(refresh);
+            }}
+          >
+            {k}
+          </Button>
+        ))}
+      </Box>
+      {message && (
+        <Text role="status" className="hint">
+          {message}
+        </Text>
+      )}
+      {tab === "Device" ? (
+        <>
+          {stage && (
+            <Box className="searchForm">
+              <TextInput
+                maxLength={80}
+                aria-label="Project name"
+                placeholder="Project name"
+                value={name}
+                onChange={(e) => title(e.target.value)}
+              />
+              <Button
+                className="primary"
+                disabled={busy || !name.trim() || !ready}
+                onClick={() => save()}
+              >
+                Save copy
+              </Button>
+            </Box>
+          )}
+          {!list.length && (
+            <Text className="hint">
+              Save a named copy to keep it separately from your autosaved draft.
+            </Text>
+          )}
+          {batch.length ? (
+            <Batch
+              items={batch}
+              finish={(v) => {
+                start([]);
+                say(v);
+              }}
+            />
+          ) : (
+            list.length > 0 && (
+              <>
+                <Button
+                  className="action"
+                  disabled={!selected.length}
+                  onClick={() =>
+                    start(list.filter((item) => selected.includes(item.id)))
+                  }
+                >
+                  <Download />
+                  Export selected PNGs as ZIP ({selected.length})
+                </Button>
+                {list.map((item) => (
+                  <Box key={item.id} className="projectCard">
+                    <Image src={item.thumb} alt="" />
+                    <Box>
+                      {editing === item.id ? (
+                        <Box className="searchForm">
+                          <TextInput
+                            aria-label="Project name"
+                            value={newName}
+                            maxLength={80}
+                            onChange={(e) => rename(e.target.value)}
+                          />
+                          <Button
+                            className="subtle"
+                            disabled={busy || !newName.trim()}
+                            onClick={() =>
+                              run(async () => {
+                                await set(prefix + item.id, {
+                                  ...item,
+                                  name: newName.trim(),
+                                  modified: Date.now(),
+                                });
+                                edit("");
+                                await reload();
+                              })
+                            }
+                          >
+                            Save
+                          </Button>
+                        </Box>
+                      ) : (
+                        <Button
+                          className="projectTitle"
+                          onClick={() => load(item.project)}
+                        >
+                          {item.name}
+                        </Button>
+                      )}
+                      <Box component="small">
+                        {new Date(item.modified).toLocaleString()}
+                      </Box>
+                      <Box className="row">
+                        <Button
+                          className="subtle"
+                          onClick={() => load(item.project)}
+                        >
+                          Open
+                        </Button>
+                        <Button
+                          className="subtle"
+                          onClick={() => {
+                            edit(editing === item.id ? "" : item.id);
+                            rename(item.name);
+                          }}
+                        >
+                          {editing === item.id ? "Cancel" : "Rename"}
+                        </Button>
+                        {stage &&
+                          verify("update" + item.id, "Overwrite", () =>
+                            save(item.id, item.name),
+                          )}
+                        {verify("delete" + item.id, "Delete", () =>
+                          run(async () => {
+                            await del(prefix + item.id);
+                            select(selected.filter((id) => id !== item.id));
+                            await reload();
+                          }),
+                        )}
+                      </Box>
+                    </Box>
+                    <Checkbox
+                      aria-label={"Select " + item.name}
+                      checked={selected.includes(item.id)}
+                      onChange={() =>
+                        select(
+                          selected.includes(item.id)
+                            ? selected.filter((id) => id !== item.id)
+                            : [...selected, item.id],
+                        )
+                      }
+                    />
+                  </Box>
+                ))}
+              </>
+            )
+          )}
+        </>
+      ) : (
+        <>
+          {account?.name && (
+            <Text className="hint">
+              {account?.hosted ? "Hosted library" : "Local server library"} ·
+              Only projects you upload are synced, including artwork and
+              reviews. Downloads create a new device copy.
+            </Text>
+          )}
+          {!account && busy ? (
+            <Text role="status">Loading account…</Text>
+          ) : !account?.name ? (
+            <Anchor href="/login">Sign in again</Anchor>
+          ) : (
+            <>
+              {" "}
+              <Box className="row">
+                <Title order={3}>{account.name}</Title>
+                <Button
+                  className="subtle"
+                  disabled={busy}
+                  onClick={() => run(refresh)}
+                >
+                  Refresh
+                </Button>
+                <Anchor href="/settings">Settings</Anchor>
+              </Box>
+              <Title order={3}>On server</Title>
+              {!account.projects.length && (
+                <Text className="hint">No synced projects yet.</Text>
+              )}
+              {account.projects.map((item) => (
+                <Box key={item.id} className="row">
+                  <Text className="projectTitle">{item.name}</Text>
+                  <Button
+                    className="subtle"
+                    disabled={busy}
+                    onClick={() =>
+                      run(async () => {
+                        const v: Saved = await requestLibrary({
+                          action: "pull",
+                          id: item.id,
+                        });
+                        const id = crypto.randomUUID();
+                        await set(prefix + id, {
+                          ...v,
+                          id,
+                          modified: Date.now(),
+                        });
+                        await reload();
+                        say("Saved on this device");
+                      })
+                    }
+                  >
+                    Download copy
+                  </Button>
+                  {verify("remove" + item.id, "Delete", () =>
+                    run(async () => {
+                      await requestLibrary({ ...item, action: "remove" });
+                      await refresh();
+                    }),
+                  )}
+                </Box>
+              ))}
+              <Title order={3}>From this device</Title>
+              {!list.length && (
+                <Text className="hint">
+                  Save a copy on the Device tab first.
+                </Text>
+              )}
+              {list.map((item) => {
+                const other = account.projects.find((r) => r.id === item.id);
+                return (
+                  <Box key={item.id} className="row">
+                    <Text className="projectTitle">{item.name}</Text>
+                    <CloudUpload />
+                    {verify(
+                      "sync" + item.id,
+                      other ? "Replace on server" : "Upload",
+                      () =>
+                        run(async () => {
+                          await requestLibrary({
+                            action: "push",
+                            item,
+                            id: item.id,
+                            modified: other?.modified,
+                          });
+                          await refresh();
+                          say("Project synced");
+                        }),
+                    )}
+                  </Box>
+                );
+              })}
+            </>
+          )}
+        </>
+      )}
+    </Modal>
+  );
+}

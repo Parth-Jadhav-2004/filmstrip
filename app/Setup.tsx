@@ -1,0 +1,476 @@
+"use client";
+import { useEffect, useRef, useState } from "react";
+import { UserButton, useUser } from "@clerk/nextjs";
+import dynamic from "next/dynamic";
+import type Konva from "konva";
+import { Button } from "./ui/button";
+import { Input } from "./ui/input";
+import { Label } from "./ui/label";
+import { Progress } from "./ui/progress";
+import { Select } from "./ui/editor";
+import {
+  Brand,
+  Bar,
+  Portrait,
+  SignOut,
+  saveDraft,
+  useConfirmation,
+  useTask,
+} from "./kit";
+import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
+import { type Member, steps, compose, looks } from "./profile";
+import { type Project, type Film, art, demo, sizes } from "./model";
+import { enrich, getDiary } from "./diary";
+import { requestLibrary } from "./Library";
+import { Source } from "./Source";
+const Poster = dynamic(() => import("./Poster"), { ssr: false });
+const headings = [
+  "Your profile",
+  "Your Letterboxd",
+  "Your style",
+  "Your first poster",
+];
+const notes = [
+  "Choose how your name appears on your designs.",
+  "See your latest watches and build monthly recaps from your public diary.",
+  "Choose your starting point. You can change every detail in the editor.",
+  "Start with this design or choose another film.",
+];
+function Preview({ project }: { project: Project }) {
+  const el = useRef<HTMLDivElement>(null),
+    stage = useRef<Konva.Stage>(null);
+  const [w, h] = sizes[project.style.size],
+    [scale, fit] = useState(0);
+  useEffect(() => {
+    const box = el.current!;
+    const ro = new ResizeObserver(() =>
+      fit(Math.min(box.clientWidth / w, box.clientHeight / h)),
+    );
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [w, h]);
+  return (
+    <div className="firstPreview" ref={el}>
+      <div style={{ width: w * scale, height: h * scale, overflow: "hidden" }}>
+        <div
+          style={{
+            width: w,
+            height: h,
+            transform: "scale(" + scale + ")",
+            transformOrigin: "top left",
+          }}
+        >
+          <Poster
+            project={project}
+            stageRef={stage}
+            change={() => {}}
+            onState={() => {}}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+async function avatar(file: File) {
+  if (!/^image\/(png|jpeg|webp)$/.test(file.type) || file.size > 8000000)
+    throw Error("Choose a JPG, PNG or WebP up to 8 MB.");
+  const bitmap = await createImageBitmap(file);
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = 180;
+  const side = Math.min(bitmap.width, bitmap.height);
+  canvas
+    .getContext("2d")!
+    .drawImage(
+      bitmap,
+      (bitmap.width - side) / 2,
+      (bitmap.height - side) / 2,
+      side,
+      side,
+      0,
+      0,
+      180,
+      180,
+    );
+  bitmap.close();
+  return canvas.toDataURL("image/jpeg", 0.84);
+}
+export function Setup({ member, index }: { member: Member; index: number }) {
+  const { user } = useUser();
+  const { confirm, prompt } = useConfirmation();
+  const settings = index === -1;
+  const [m, set] = useState(member),
+    [found, show] = useState<Film[] | null>(null),
+    [film, choose] = useState(demo),
+    [search, open] = useState(false),
+    [loading, load] = useState(index === 3 && !!m.handle);
+  const [status, say] = useState("");
+  const { busy, run, error, fail } = useTask();
+  const handle = m.handle
+    .trim()
+    .replace(/^(?:https?:\/\/)?(?:www\.)?letterboxd\.com\//i, "")
+    .replace(/^@/, "")
+    .replace(/\/$/, "");
+  const patch = (data: Partial<Member>) => {
+    say("");
+    fail("");
+    set((current) => ({ ...current, ...data }));
+  };
+  useEffect(() => {
+    if (index !== 3 || !member.handle) return;
+    let live = true;
+    getDiary(member.handle)
+      .then(async (entries) => {
+        if (entries[0]) {
+          const latest = await enrich(entries[0], true);
+          if (live) choose(latest);
+        }
+      })
+      .catch(() => {
+        if (live)
+          say("Couldn’t load your latest film. Try a title search instead.");
+      })
+      .finally(() => {
+        if (live) load(false);
+      });
+    return () => {
+      live = false;
+    };
+  }, [index, member.handle]);
+  const project = compose(m, film);
+  const check = () =>
+    run(async () => {
+      if (!/^[\w-]{1,40}$/.test(handle))
+        throw Error("Enter a Letterboxd username or profile URL.");
+      const entries = await getDiary(handle);
+      show(entries);
+      patch({ handle });
+    });
+  function connect(user: string) {
+    return run(async () => {
+      if (
+        member.handle &&
+        member.handle.toLowerCase() !== user.toLowerCase() &&
+        !(await confirm(
+          "Change Letterboxd profile?",
+          "Changing this profile clears the saved diary archive for @" +
+            member.handle +
+            ". Continue?",
+        ))
+      )
+        return;
+      if (settings) await requestLibrary({ ...m, action: "settings" });
+      const data = await requestLibrary({
+        action: "letterboxd",
+        letterboxd: user,
+      });
+      location.assign(settings ? "/settings" : data.next);
+    });
+  }
+  function save(edit = false) {
+    if (index === 1) return found ? connect(handle) : check();
+    return run(async () => {
+      const id =
+        index === 3 && (edit || film !== demo)
+          ? await saveDraft(m, project)
+          : null;
+      const result = await requestLibrary({
+        ...m,
+        action: settings ? "settings" : steps[index],
+      });
+      if (settings) {
+        say("Changes saved.");
+        return;
+      }
+      if (edit && id) return location.assign("/editor/" + id);
+      location.assign(result.next);
+    });
+  }
+  const photo = useRef<HTMLInputElement>(null);
+  const profile = (
+    <div className="stack">
+      <div className="photoRow">
+        <Portrait m={m} />
+        <Input
+          ref={photo}
+          hidden
+          type="file"
+          accept="image/jpeg,image/png,image/webp"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            if (file) run(async () => patch({ avatar: await avatar(file) }));
+            e.target.value = "";
+          }}
+        />
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => photo.current?.click()}
+        >
+          <Upload />
+          Add photo
+        </Button>
+        {m.avatar && (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => patch({ avatar: "" })}
+          >
+            Remove
+          </Button>
+        )}
+      </div>
+      <Label className="field">
+        Display name
+        <Input
+          required
+          maxLength={48}
+          value={m.display}
+          onChange={(e) => patch({ display: e.target.value })}
+        />
+      </Label>
+      <Label className="field">
+        Poster credit
+        <Input
+          maxLength={48}
+          value={m.credit}
+          onChange={(e) => patch({ credit: e.target.value })}
+        />
+      </Label>
+    </div>
+  );
+  const diary = (
+    <div className="stack">
+      <Label className="field">
+        Letterboxd username or profile URL
+        <Input
+          autoCapitalize="none"
+          placeholder="@username"
+          disabled={busy}
+          value={m.handle}
+          onChange={(e) => {
+            show(null);
+            patch({ handle: e.target.value });
+          }}
+        />
+      </Label>
+      {found && (
+        <div className="connection">
+          <h3>@{handle}</h3>
+          <p>
+            {found.length
+              ? found.length +
+                (found.length === 1
+                  ? " recent diary entry"
+                  : " recent diary entries")
+              : "Public profile found. No recent watches."}
+          </p>
+          <div className="miniFilms">
+            {found
+              .slice(0, 4)
+              .map((f, i) =>
+                f.poster ? (
+                  <img key={i} src={art(f.poster)} alt={f.title} />
+                ) : (
+                  <small key={i}>{f.title}</small>
+                ),
+              )}
+          </div>
+        </div>
+      )}
+      <p>
+        Filmstrip reads public entries and saves dated watches daily. This
+        doesn’t verify ownership or access private logs. Changing or unlinking a
+        profile clears its saved diary archive.
+      </p>
+      {settings && (
+        <div className="actions">
+          <Button
+            type="button"
+            variant="outline"
+            disabled={busy}
+            onClick={() => (found ? connect(handle) : check())}
+          >
+            {found ? "Confirm profile" : "Check profile"}
+          </Button>
+          {member.handle && (
+            <Button type="button" variant="ghost" onClick={() => connect("")}>
+              Unlink
+            </Button>
+          )}
+        </div>
+      )}
+    </div>
+  );
+  const prefs = (
+    <div className="stack">
+      <h3>What do you make most?</h3>
+      <div className="choices">
+        {(["Poster", "Four films", "Monthly story"] as const).map((kind) => (
+          <Button
+            type="button"
+            key={kind}
+            variant="outline"
+            aria-pressed={kind === m.kind}
+            onClick={() => patch({ kind })}
+          >
+            {kind}
+          </Button>
+        ))}
+      </div>
+      <h3>Preferred style</h3>
+      <div className="looks">
+        {(Object.keys(looks) as Member["look"][]).map((look, i) => (
+          <Button
+            type="button"
+            key={look}
+            size="bare"
+            variant="ghost"
+            aria-pressed={look === m.look}
+            onClick={() => patch({ look })}
+          >
+            <span className={"sample sample" + i}>
+              <img
+                alt=""
+                src={"/film/" + ["p3", "b0", "b2", "p4", "b5"][i] + ".jpg"}
+              />
+              <b>2049</b>
+            </span>
+            {look}
+          </Button>
+        ))}
+      </div>
+      <Select
+        label="Default canvas"
+        value={m.format}
+        onChange={(v) => patch({ format: v as Member["format"] })}
+        data={Object.entries(sizes).map(([value, v]) => ({
+          value,
+          label: value + " · " + v[2],
+        }))}
+      />
+    </div>
+  );
+  return (
+    <div className={"frame " + (settings ? "privatePage" : "")}>
+      {settings ? (
+        <Bar m={member} path="settings" />
+      ) : (
+        <header className="mast">
+          <Brand />
+          <SignOut />
+        </header>
+      )}
+      <main className={"split setup " + (settings ? "settings" : "")}>
+        <section className="intro">
+          {!settings && (
+            <>
+              <small>Step {index + 1} of 4</small>
+              <Progress aria-label="Setup progress" value={(index + 1) * 25} />
+            </>
+          )}
+          <h1>{settings ? "Profile & settings" : headings[index]}</h1>
+          {settings ? (
+            <div className="row">
+              <UserButton />
+              {user?.username && <span>@{user.username}</span>}
+            </div>
+          ) : (
+            <p>{notes[index]}</p>
+          )}
+          {settings && <SignOut />}
+          {index === 3 && (
+            <>
+              <p>
+                {loading
+                  ? "Finding your latest watch…"
+                  : (film === demo ? "Sample · " : "") + film.title}
+              </p>
+              <Button
+                variant="outline"
+                disabled={loading}
+                onClick={() => open(true)}
+              >
+                <Search />
+                Choose another film
+              </Button>
+            </>
+          )}
+        </section>
+        <form
+          className="stack"
+          onSubmit={(e) => {
+            e.preventDefault();
+            save();
+          }}
+        >
+          {(settings || index === 0) && profile}
+          {settings && <h2>Creative preferences</h2>}
+          {(settings || index === 2) && prefs}
+          {index === 1 && diary}
+          {index === 3 && <Preview project={project} />}
+          {status && <p role="status">{status}</p>}
+          <div className="actions">
+            {index > 0 && (
+              <Button asChild variant="outline" size="icon">
+                <a aria-label="Back" href={"/onboarding/" + steps[index - 1]}>
+                  <ArrowLeft />
+                </a>
+              </Button>
+            )}
+            <Button type="submit" disabled={busy || loading} className="cta">
+              {settings
+                ? "Save changes"
+                : index === 1
+                  ? found
+                    ? "Connect profile"
+                    : "Check profile"
+                  : index === 3
+                    ? "Open dashboard"
+                    : "Continue"}
+              <ArrowRight />
+            </Button>
+          </div>
+          {index === 1 && (
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={busy}
+              onClick={() => connect("")}
+            >
+              Continue with manual film search
+            </Button>
+          )}
+          {index === 3 && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={busy || loading}
+              onClick={() => save(true)}
+            >
+              Edit my first poster
+            </Button>
+          )}
+          {settings && (
+            <>
+              <h2>Letterboxd {member.handle ? "· @" + member.handle : ""}</h2>
+              {diary}
+            </>
+          )}
+          {error}
+        </form>
+      </main>
+      {prompt}
+      {search && (
+        <Source
+          handle=""
+          diary={false}
+          close={() => open(false)}
+          pick={(films) => {
+            choose(films[0]);
+            open(false);
+          }}
+        />
+      )}
+    </div>
+  );
+}

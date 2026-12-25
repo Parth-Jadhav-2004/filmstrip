@@ -1,0 +1,1760 @@
+"use client";
+
+import {
+  ToolButton as Button,
+  Anchor,
+  Box,
+  Text,
+  Image,
+  TextInput,
+  Select,
+  Slider,
+  Divider,
+  Title,
+  ColorInput,
+  Checkbox,
+  Textarea,
+} from "./ui/editor";
+import { createDiary } from "./diary";
+import { CalendarDays, UserRound, LoaderCircle } from "lucide-react";
+import { draftKey, compose, type Member } from "./profile";
+import { demo } from "./model";
+import { Library } from "./Library";
+import { resolution, still, motion } from "./export";
+import dynamic from "next/dynamic";
+import { useEffect, useMemo, useRef, useState } from "react";
+import type Konva from "konva";
+import { Util } from "konva/lib/Util";
+import { get, set } from "idb-keyval";
+import {
+  Layers,
+  FolderOpen,
+  Film as FilmIcon,
+  PanelsTopLeft,
+  SlidersHorizontal,
+  Type,
+  Undo2,
+  Redo2,
+  Eye,
+  Download,
+  Scan,
+  Minus,
+  Plus,
+  Maximize2,
+  Search,
+  ArrowRight,
+  Star,
+  Heart,
+  Repeat2,
+  Check,
+  RotateCcw,
+  Image as ImageIcon,
+  Grid2X2,
+  RectangleVertical,
+  Bookmark,
+  ChevronRight,
+  ArrowLeftRight,
+  Crop,
+  Share2,
+  MoreHorizontal,
+} from "lucide-react";
+import { Modal, UploadButton } from "./controls";
+import { Source } from "./Source";
+import {
+  type Part,
+  type Placement,
+  type Film,
+  type Style,
+  type Project,
+  blank,
+  art,
+  letterboxdMark,
+  duration,
+  fonts,
+  sizes,
+  templates,
+  initialStyle,
+  stylePreset,
+  restoreStyle,
+  usesPoster,
+  positions,
+} from "./model";
+import { monthLog, monthName, type MonthLog } from "./monthLog";
+const Monthly = dynamic(() => import("./Monthly"), { ssr: false });
+const Poster = dynamic(() => import("./Poster"), { ssr: false });
+const tabs = {
+  Film: FilmIcon,
+  Layout: PanelsTopLeft,
+  Style: SlidersHorizontal,
+  Text: Type,
+  Layers,
+};
+type Tab = keyof typeof tabs;
+type Dialog =
+  | "latest"
+  | "monthly"
+  | "projects"
+  | "match"
+  | "import"
+  | "search"
+  | "preview"
+  | "export"
+  | "presets"
+  | "more"
+  | "gallery"
+  | "reset";
+const fields = {
+  title: "Title",
+  year: "Year",
+  runtime: "Runtime (minutes)",
+  director: "Director or creator",
+  date: "Watched date",
+  user: "Letterboxd username",
+};
+const media = { still: "Backdrops", poster: "Posters", logo: "Logos" };
+type Media = keyof typeof media;
+
+function Range({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit = "",
+  update,
+}: {
+  label: string;
+  value: number;
+  min: number;
+  max: number;
+  step?: number;
+  unit?: string;
+  update: (n: number) => void;
+}) {
+  return (
+    <Box className="range">
+      <Box className="row">
+        {label}
+        <Text component="output">
+          {value}
+          {unit}
+        </Text>
+      </Box>
+      <Slider
+        thumbLabel={label}
+        min={min}
+        max={max}
+        step={step}
+        value={value}
+        onChange={update}
+      />
+    </Box>
+  );
+}
+function Rating({
+  value,
+  change,
+}: {
+  value: number;
+  change: (n: number) => void;
+}) {
+  return (
+    <Box className="stars">
+      {[1, 2, 3, 4, 5].map((i) => (
+        <Box component="span" key={i}>
+          <Star />
+          <Box
+            component="span"
+            style={{
+              width: Math.min(100, Math.max(0, (value - i + 1) * 100)) + "%",
+            }}
+          >
+            <Star />
+          </Box>
+          {[i - 0.5, i].map((v) => (
+            <Button
+              key={v}
+              aria-label={v + " stars"}
+              aria-pressed={value === v}
+              onClick={() => {
+                change(value === v ? 0 : v);
+              }}
+            />
+          ))}
+        </Box>
+      ))}
+      <Box component="b">{value ? value.toFixed(1) : "—"}</Box>
+    </Box>
+  );
+}
+function Workspace({
+  active,
+  select,
+  p,
+  stage,
+  patch,
+  note,
+  setNote,
+  preview,
+  expand,
+}: {
+  active?: Part;
+  select?: (id: Part) => void;
+  p: Project;
+  stage: React.RefObject<Konva.Stage | null>;
+  patch: (s: Partial<Style>) => void;
+  note: string;
+  setNote: (v: string) => void;
+  preview: () => void;
+  expand?: () => void;
+}) {
+  const [w, h] = sizes[p.style.size],
+    box = useRef<HTMLDivElement>(null);
+  const [fit, resize] = useState(0.3),
+    [zoom, magnify] = useState(1),
+    [safe, guides] = useState(false);
+  useEffect(() => {
+    const el = box.current!;
+    const observer = new ResizeObserver(() => {
+      resize(Math.min((el.clientWidth - 28) / w, (el.clientHeight - 12) / h));
+    });
+    observer.observe(el);
+    magnify(1);
+    return () => observer.disconnect();
+  }, [w, h]);
+
+  const pinch = useRef({ distance: 0, zoom: 1 });
+  const distance = (t: React.TouchList) =>
+    Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
+  const scale = fit * zoom;
+  return (
+    <Box component="main" className="workspace">
+      <Box className="tools row">
+        <Box className="row">
+          <Select
+            className="format"
+            aria-label="Canvas format"
+            leftSection={<Crop />}
+            data={Object.entries(sizes).map(([name, v]) => ({
+              label: name + "  " + v[2],
+              value: name,
+            }))}
+            value={p.style.size}
+            onChange={(size) => {
+              if (size) patch({ size: size as Style["size"], ...positions });
+            }}
+          />
+          <Box component="small">
+            {w} × {h} px
+          </Box>
+        </Box>
+        <Button
+          aria-label="Safe zones"
+          className="subtle safe"
+          aria-pressed={safe}
+          onClick={() => guides(!safe)}
+        >
+          <Scan /> <Box component="span">Safe zones</Box>
+        </Button>
+        {expand && (
+          <Button
+            className="subtle expandCanvas"
+            aria-label="Expand canvas"
+            onClick={() => {
+              magnify(1);
+              expand();
+            }}
+          >
+            <Maximize2 />
+            Expand
+          </Button>
+        )}
+      </Box>
+      <Box
+        className="canvasBox"
+        ref={box}
+        onTouchStartCapture={(e) => {
+          if (e.touches.length === 2)
+            pinch.current = { distance: distance(e.touches), zoom };
+        }}
+        onTouchMoveCapture={(e) => {
+          if (e.touches.length === 2 && pinch.current.distance) {
+            e.stopPropagation();
+            magnify(
+              Math.max(
+                0.5,
+                Math.min(
+                  2,
+                  (pinch.current.zoom * distance(e.touches)) /
+                    pinch.current.distance,
+                ),
+              ),
+            );
+          }
+        }}
+      >
+        <Box className="paper" style={{ width: w * scale, height: h * scale }}>
+          <Box
+            style={{
+              transform: "scale(" + scale + ")",
+              transformOrigin: "0 0",
+              width: w,
+              height: h,
+            }}
+          >
+            <Poster
+              active={active}
+              select={select}
+              project={p}
+              stageRef={stage}
+              change={patch}
+              onState={setNote}
+            />
+          </Box>
+          {safe && <Box className="guides" />}
+        </Box>
+      </Box>
+      {note && (
+        <Box component="small" className="note">
+          {note}
+        </Box>
+      )}
+      <Box className="zoom">
+        <Button
+          aria-label="Zoom out"
+          onClick={() => magnify(Math.max(0.5, zoom - 0.1))}
+        >
+          <Minus />
+        </Button>
+        <Button aria-label="Fit to workspace" onClick={() => magnify(1)}>
+          {Math.round(zoom * 100)}%
+        </Button>
+        <Button
+          aria-label="Zoom in"
+          onClick={() => magnify(Math.min(2, zoom + 0.1))}
+        >
+          <Plus />
+        </Button>
+        <Box component="i" />
+        <Button aria-label="Full preview" onClick={preview}>
+          <Maximize2 />
+        </Button>
+      </Box>
+    </Box>
+  );
+}
+export default function Studio({ member, id }: { member: Member; id: string }) {
+  const key = draftKey(member.owner) + ":" + id;
+  const [mobile, setMobile] = useState(false);
+  const [collapsed, collapse] = useState(false);
+  useEffect(() => {
+    const query = matchMedia("(max-width:860px)");
+    const sync = () => {
+      setMobile(query.matches);
+      collapse(query.matches);
+    };
+    sync();
+    query.addEventListener("change", sync);
+    return () => query.removeEventListener("change", sync);
+  }, []);
+  const [missing, unavailable] = useState(false);
+
+  const [part, setPart] = useState<Part>("title"),
+    [filter, filterBy] = useState("all");
+  const [p, update] = useState(() => compose(member, demo)),
+    [tab, go] = useState<Tab>("Film"),
+    [slot, focusSlot] = useState(0),
+    [mode, choose] = useState<Media>("still");
+  const [modal, open] = useState<Dialog | null>(null),
+    [toast, say] = useState(""),
+    [note, setNote] = useState("Loading artwork…"),
+    [ready, init] = useState(false),
+    [saved, saveStatus] = useState(false);
+  const [presets, styles] = useState<
+      Record<string, ReturnType<typeof stylePreset>>
+    >({}),
+    [name, setName] = useState("");
+  const downloadLink = useRef<HTMLAnchorElement>(null);
+  const stage = useRef<Konva.Stage>(null),
+    [src, snapshot] = useState(""),
+    [format, fileType] = useState("png"),
+    [edge, setEdge] = useState("0"),
+    [effect, setEffect] = useState("Light sweep"),
+    [rendering, render] = useState(false);
+  const past = useRef<Project[]>([]),
+    future = useRef<Project[]>([]),
+    last = useRef(0);
+  const s = p.style,
+    idx = p.grid ? slot : 0,
+    m = p.films[idx],
+    size = sizes[s.size];
+  const layers: Partial<Record<Part, string>> = p.grid
+    ? {
+        grid: "Film grid",
+        heading: "Heading",
+        header: "Subheading",
+        credit: "Credit",
+      }
+    : {
+        ...(usesPoster(s.template) && m.poster ? { poster: "Poster" } : {}),
+        ...(m.logo ? { logo: "Logo" } : { title: "Title" }),
+        meta: "Film details",
+        rating: "Rating",
+        badges: "Date & badges",
+        review: "Review",
+        header: "Top label",
+        credit: "Credit",
+      };
+  const current = layers[part] ? part : (Object.keys(layers)[0] as Part);
+  const placement = s.parts?.[current] || {};
+  function adjust(v: Placement, merge = false) {
+    patch({ parts: { ...s.parts, [current]: { ...placement, ...v } } }, merge);
+  }
+  const video = format === "webm",
+    out = resolution(size[0], size[1], video ? "0" : edge);
+  const handle = member.handle;
+  const flow = useMemo(() => createDiary(handle), [handle, member.owner]);
+  const [suggestion, recommend] = useState<MonthLog>();
+  useEffect(() => {
+    recommend(undefined);
+    if (!handle) return;
+    const controller = new AbortController();
+    let checked = 0;
+    function refresh() {
+      if (Date.now() - checked < 5 * 60_000) return;
+      checked = Date.now();
+      monthLog(handle, "", controller.signal)
+        .then((log) => {
+          if (!controller.signal.aborted)
+            recommend(log.films.length ? log : undefined);
+        })
+        .catch(() => {}); // Opening Monthly Story provides a retry and error details.
+    }
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      controller.abort();
+      window.removeEventListener("focus", refresh);
+    };
+  }, [handle]);
+  const recommended = suggestion?.user === handle ? suggestion : undefined;
+  const inLibrary = modal === "projects";
+
+  const latestId = useRef(0);
+  const close = () => {
+    latestId.current++;
+    open(null);
+  };
+  async function latest() {
+    const id = ++latestId.current;
+    open("latest");
+    try {
+      const [entry] = await flow.read();
+      if (!entry) throw Error("No recent diary entries found.");
+      const movie = await flow.details(entry);
+      if (id !== latestId.current) return;
+      change({
+        grid: false,
+        films: [{ ...movie, user: member.credit }, blank, blank, blank],
+        gridBackground: undefined,
+        credit: member.credit,
+        style: {
+          ...initialStyle,
+          size: s.size,
+          template: movie.poster && movie.still ? "Classic" : "Cinema",
+        },
+      });
+      focusSlot(0);
+      choose(movie.still ? "still" : "poster");
+      go("Film");
+      say("Latest poster ready" + " · " + movie.title);
+    } catch (e) {
+      if (id === latestId.current) say((e as Error).message);
+    } finally {
+      if (id === latestId.current) close();
+    }
+  }
+  useEffect(() => {
+    Promise.all([get(key), get("styles:" + member.owner)])
+      .then(([data, stored]) => {
+        if (!data && id !== "default") {
+          unavailable(true);
+          return;
+        }
+        const savedStyles = stored ?? data?.styles;
+        if (data?.project) {
+          update({
+            ...data.project,
+            style: restoreStyle(data.project.style, data.version),
+          });
+          if (data.project.grid || !data.project.films[0].still)
+            choose("poster");
+        }
+        if (savedStyles)
+          styles(
+            Object.fromEntries(
+              Object.entries(savedStyles as Record<string, Style>).map(
+                ([k, v]) => [k, stylePreset(v)],
+              ),
+            ),
+          );
+      })
+      .catch(() => say("Local storage unavailable"))
+      .finally(() => init(true));
+  }, []);
+  useEffect(() => {
+    if (!ready || missing) return;
+    saveStatus(false);
+    const persist = () => {
+      Promise.all([
+        set(key, { version: 2, project: p, modified: Date.now() }),
+        set("styles:" + member.owner, presets),
+      ])
+        .then(() => saveStatus(true))
+        .catch(() => say("Draft could not be saved on this device."));
+    };
+    const timer = setTimeout(persist, 220);
+    window.addEventListener("pagehide", persist);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [p, presets, ready]);
+  useEffect(() => {
+    if (!toast) return;
+    const id = setTimeout(() => say(""), 3000);
+    return () => clearTimeout(id);
+  }, [toast]);
+  function change(v: Partial<Project>, merge = false) {
+    if (!merge || Date.now() - last.current > 450) {
+      past.current = [...past.current.slice(-39), p];
+    }
+    last.current = merge ? Date.now() : 0;
+    future.current = [];
+    update({ ...p, ...v });
+  }
+  function history(redo = false) {
+    const a = redo ? future : past,
+      b = redo ? past : future,
+      previous = a.current.pop();
+    if (previous) {
+      b.current.push(p);
+      if (previous.grid !== p.grid) {
+        focusSlot(0);
+        choose(previous.grid ? "poster" : "still");
+      }
+      update(previous);
+      last.current = 0;
+    }
+  }
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (
+        !modal &&
+        (e.metaKey || e.ctrlKey) &&
+        e.key.toLowerCase() === "z" &&
+        !/INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName)
+      ) {
+        e.preventDefault();
+        history(e.shiftKey);
+      }
+    };
+    document.addEventListener("keydown", keys);
+    return () => document.removeEventListener("keydown", keys);
+  });
+  const patch = (v: Partial<Style>, merge = false) =>
+    change({ style: { ...s, ...v } }, merge);
+  const film = (v: Partial<Film>, merge = false) =>
+    change(
+      {
+        films: p.films.map((item, i) => (idx === i ? { ...item, ...v } : item)),
+      },
+      merge,
+    );
+  function pick(films: Film[], label?: string) {
+    if (modal === "match") {
+      const { user, date, liked, rewatch, rating, review, link, views } = m;
+      film({
+        ...films[0],
+        user,
+        date,
+        liked,
+        rewatch,
+        rating,
+        review,
+        link,
+        views,
+      });
+      close();
+      return;
+    }
+    if (films.length === 4) {
+      change({
+        grid: true,
+        films,
+        heading: label || "Recent watches",
+        credit: member.credit,
+        style: { ...s, ...positions },
+      });
+      focusSlot(0);
+      choose("poster");
+    } else {
+      change({
+        films: p.films.map((f, i) =>
+          i === idx ? { ...films[0], user: member.credit } : f,
+        ),
+        style: { ...s, ...positions },
+      });
+      choose(p.grid || !films[0].still ? "poster" : "still");
+    }
+    close();
+  }
+  function preview(target: "preview" | "export") {
+    if (!stage.current || note.startsWith("Loading"))
+      return say("Please wait for the artwork.");
+    if (target === "export" && p.grid && p.films.some((f) => !f.title))
+      return say("Choose a film for each slot before exporting.");
+    stage.current.draw();
+    snapshot(stage.current.getLayers()[0].toDataURL({ pixelRatio: 1 }));
+    open(target);
+  }
+  async function download(share = false) {
+    const layer = stage.current?.getLayers()[0];
+    if (!layer || rendering) return;
+    render(true);
+    try {
+      const blob = video
+        ? await motion(layer, effect)
+        : await still(layer, format, edge);
+      if (!blob) return say("Export failed. Try another image.");
+      const slug =
+        (p.grid ? p.heading : m.title)
+          .trim()
+          .replace(/[^\p{L}\p{N}]+/gu, "-")
+          .toLowerCase() || "filmstrip";
+      const file = new File(
+        [blob],
+        slug +
+          "-" +
+          size[2].replace(":", "x") +
+          "." +
+          (format === "jpeg" ? "jpg" : format),
+        { type: blob.type },
+      );
+      if (share && navigator.canShare?.({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file] });
+          close();
+        } catch {}
+        return;
+      }
+      const a = downloadLink.current;
+      if (!a) return;
+      a.download = file.name;
+      const url = URL.createObjectURL(file);
+      a.href = url;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 2000);
+      close();
+      say("Poster exported");
+    } catch {
+      say("Export failed. Try another format.");
+    } finally {
+      render(false);
+    }
+  }
+  function applyArt(key: Media, url: string, upload = false) {
+    const extra = upload
+      ? { [key + "s"]: [url, ...m[(key + "s") as "stills"]] }
+      : {};
+    change({
+      films: p.films.map((item, i) =>
+        i === idx ? { ...m, ...extra, [key]: url } : item,
+      ),
+      style: {
+        ...s,
+        ...(!p.grid && (key === "poster" || key === "logo")
+          ? {
+              parts: {
+                ...s.parts,
+                [key]: { ...s.parts?.[key], hidden: false },
+              },
+              ...(key === "logo" ? { show: { ...s.show, title: true } } : {}),
+            }
+          : {}),
+        ...(key === "poster" && !p.grid && !usesPoster(s.template)
+          ? { template: "Classic" }
+          : {}),
+      },
+    });
+    close();
+  }
+  function upload(file: File, background = false) {
+    if (
+      file.size > 10e6 ||
+      !["image/png", "image/jpeg", "image/webp"].includes(file.type)
+    )
+      return say("Use a JPG, PNG or WebP up to 10 MB.");
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const img = Util.createImageElement();
+      img.src = String(reader.result);
+      try {
+        await img.decode();
+        if (background) change({ gridBackground: img.src });
+        else applyArt(mode, img.src, true);
+      } catch {
+        say("Unable to read the image.");
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+  async function colors() {
+    const img = Util.createImageElement();
+    img.src = art(m.still || m.poster);
+    try {
+      await img.decode();
+      const c = Util.createCanvasElement().getContext("2d")!;
+      c.drawImage(img, 0, 0, 32, 32);
+      const pixels = c.getImageData(0, 0, 32, 32).data;
+      let best = -1,
+        rgb = [255, 180, 100];
+      for (let i = 0; i < pixels.length; i += 4) {
+        const a = Array.from(pixels.slice(i, i + 3));
+        const score =
+          Math.max(...a) -
+          Math.min(...a) -
+          Math.abs(a.reduce((v, n) => v + n, 0) - 410) * 0.32;
+        if (score > best) {
+          best = score;
+          rgb = a;
+        }
+      }
+      const hex = (f: number, b: number) =>
+        "#" +
+        rgb
+          .map((x) =>
+            Math.round(x * f + b)
+              .toString(16)
+              .padStart(2, "0"),
+          )
+          .join("");
+      patch({
+        base: hex(0.12, 5),
+        accent: hex(0.65, 89),
+        color: hex(0.08, 234),
+      });
+      say("Palette matched to artwork");
+    } catch {
+      say("Select artwork first.");
+    }
+  }
+  const list = m[(mode + "s") as "stills" | "posters" | "logos"];
+  const selectedArt =
+    mode === "poster" && !p.grid && !usesPoster(s.template) ? "" : m[mode];
+  function gallery(all: boolean) {
+    const items = list
+      .map((url, index) => ({ url, index }))
+      .filter(
+        (item) =>
+          !all || filter === "all" || m.languages?.[item.url] === filter,
+      );
+    const visible = all ? items : items.slice(0, 6);
+    const active = items.find((item) => item.url === selectedArt);
+    if (!all && active && active.index >= 6) visible[5] = active;
+    return (
+      <>
+        {all && (
+          <Select
+            aria-label="Artwork language"
+            value={filter}
+            onChange={(v) => filterBy(v || "all")}
+            data={[
+              { value: "all", label: "All artwork" },
+              ...Array.from(
+                new Set(
+                  list
+                    .map((url) => m.languages?.[url])
+                    .filter((v): v is string => !!v),
+                ),
+              )
+                .sort()
+                .map((value) => ({
+                  value,
+                  label:
+                    value === "textless"
+                      ? "Textless"
+                      : new Intl.DisplayNames(["en"], {
+                          type: "language",
+                        }).of(value) || value,
+                })),
+            ]}
+          />
+        )}
+        <Box className={"gallery " + mode + (all ? " expanded" : "")}>
+          {visible.map(({ url, index }) => (
+            <Button
+              key={index}
+              aria-label={media[mode] + " " + (index + 1)}
+              aria-pressed={selectedArt === url}
+              onClick={() => applyArt(mode, url)}
+            >
+              <Image src={art(url)} loading="lazy" alt="" />
+              {selectedArt === url && (
+                <Box component="span">
+                  <Check />
+                </Box>
+              )}
+            </Button>
+          ))}
+        </Box>
+      </>
+    );
+  }
+  const range = (
+    key:
+      | "zoom"
+      | "scale"
+      | "posterScale"
+      | "dark"
+      | "grain"
+      | "blur"
+      | "vignette"
+      | "reviewSize",
+    label: string,
+    min: number,
+    max: number,
+    mult = 1,
+    unit = "%",
+  ) => (
+    <Range
+      label={label}
+      min={min}
+      max={max}
+      value={Math.round(s[key] * mult)}
+      unit={unit}
+      update={(v) => patch({ [key]: v / mult }, true)}
+    />
+  );
+  const clear = () => {
+    change({ ...compose(member, demo), gridBackground: undefined });
+    focusSlot(0);
+    go("Film");
+    choose("still");
+    close();
+  };
+  if (missing)
+    return (
+      <Box className="boot">
+        <Anchor href="/library">
+          Draft unavailable on this device. Return to library
+        </Anchor>
+      </Box>
+    );
+  if (!ready) return <Box className="boot">Filmstrip</Box>;
+  return (
+    <Box
+      className="studio"
+
+      data-collapsed={collapsed}
+    >
+      <Anchor ref={downloadLink} hidden aria-hidden tabIndex={-1} />
+      <Box component="header" className="topbar">
+        <Anchor
+          href="/dashboard"
+          aria-label="Filmstrip dashboard"
+          className="brand"
+        >
+          <Image src="/filmstrip.svg" alt="" width={30} height={28} />
+          Filmstrip
+        </Anchor>
+        <Box component="i" />
+        <Box component="span" className="subtitle">
+          {p.grid ? p.heading : m.title || "Poster Studio"}
+        </Box>
+        <Box className="spacer" />
+        <Button
+          aria-label="Projects"
+          className="action projects"
+          onClick={() => open("projects")}
+        >
+          <FolderOpen />
+          <Box component="span">Projects</Box>
+        </Button>
+        <Box component="small" className="saved">
+          {saved ? (
+            <>
+              <Check /> Saved locally
+            </>
+          ) : (
+            "Saving…"
+          )}
+        </Box>
+        <Button
+          className="icon"
+          aria-label="Undo"
+          disabled={!past.current.length}
+          onClick={() => history()}
+        >
+          <Undo2 />
+        </Button>
+        <Button
+          className="icon"
+          aria-label="Redo"
+          disabled={!future.current.length}
+          onClick={() => history(true)}
+        >
+          <Redo2 />
+        </Button>
+        <Button
+          aria-label="Project options"
+          className="icon"
+          onClick={() => open("more")}
+        >
+          <MoreHorizontal />
+        </Button>
+        <Box component="i" />
+        <Button
+          className="action preview"
+          aria-label="Preview"
+          onClick={() => preview("preview")}
+        >
+          <Eye />
+          <Box component="span">Preview</Box>
+        </Button>
+        <Button className="primary" onClick={() => preview("export")}>
+          <Download />
+          Export
+        </Button>
+      </Box>
+      <Workspace
+        active={tab === "Layers" ? current : undefined}
+        select={tab === "Layers" ? setPart : undefined}
+        p={p}
+        stage={stage}
+        patch={patch}
+        expand={mobile && !collapsed ? () => collapse(true) : undefined}
+        preview={() => preview("preview")}
+        note={note}
+        setNote={setNote}
+      />
+      <Box component="aside">
+        <Box component="nav" aria-label="Editor tools">
+          {(Object.keys(tabs) as Tab[]).map((key) => {
+            if (mobile && key === "Layout") return null;
+            const look = mobile && key === "Style";
+            const active = key === tab || (look && tab === "Layout");
+            const Icon = tabs[key];
+            return (
+              <Button
+                key={key}
+                aria-pressed={active && !collapsed}
+                onClick={() => {
+                  collapse(mobile && active && !collapsed);
+                  if (!active) go(key);
+                }}
+              >
+                <Icon />
+                {look ? "Look" : key}
+              </Button>
+            );
+          })}
+          {mobile && !collapsed && (
+            <Button className="finishTool" onClick={() => collapse(true)}>
+              <Check />
+              Done
+            </Button>
+          )}
+        </Box>
+        <Box className="panel" key={tab}>
+          {mobile && (tab === "Style" || tab === "Layout") && (
+            <Box className="segment">
+              {(["Style", "Layout"] as const).map((t) => (
+                <Button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
+                  {t}
+                </Button>
+              ))}
+            </Box>
+          )}
+          <Box className="toolHeading">{tab}</Box>
+          {tab === "Film" && (
+            <>
+              <Box className="segment">
+                <Button
+                  aria-pressed={!p.grid}
+                  onClick={() => {
+                    change({ grid: false });
+                    focusSlot(0);
+                    choose("still");
+                  }}
+                >
+                  <RectangleVertical />
+                  Single film
+                </Button>
+                <Button
+                  aria-pressed={p.grid}
+                  onClick={() => {
+                    change({ grid: true });
+                    choose("poster");
+                  }}
+                >
+                  <Grid2X2 />
+                  4-film grid
+                </Button>
+              </Box>
+              {p.grid && (
+                <Box className="slots">
+                  {p.films.map((f, i) => (
+                    <Button
+                      key={i}
+                      aria-pressed={idx === i}
+                      onClick={() => focusSlot(i)}
+                    >
+                      {f.poster ? (
+                        <Image alt={f.title} src={art(f.poster)} />
+                      ) : (
+                        "＋ " + (i + 1)
+                      )}
+                    </Button>
+                  ))}
+                  <Button
+                    aria-label="Swap with next slot"
+                    onClick={() => {
+                      let films = p.films.slice();
+                      let next = (idx + 1) % 4;
+                      [films[idx], films[next]] = [films[next], films[idx]];
+                      change({ films });
+                      focusSlot(next);
+                    }}
+                  >
+                    <ArrowLeftRight />
+                  </Button>
+                </Box>
+              )}
+              <Button className="search" onClick={() => open("search")}>
+                <Search />
+                Search films or TV shows…
+              </Button>
+              <Button className="import action" onClick={() => open("import")}>
+                <Image src={letterboxdMark} alt="" width={34} />
+                {handle ? "Browse diary" : "Import from Letterboxd"}{" "}
+                <ArrowRight />
+              </Button>
+              <Box className="diaryActions">
+                {handle ? (
+                  <Button
+                    className="action latest"
+                    aria-label="Replace with latest film"
+                    onClick={latest}
+                  >
+                    <FilmIcon />
+                    <Box component="span">
+                      Replace with
+                      <Text component="small">latest film</Text>
+                    </Box>
+                  </Button>
+                ) : (
+                  <Button
+                    className="action"
+                    onClick={() => location.assign("/settings")}
+                  >
+                    <UserRound />
+                    Link Letterboxd
+                  </Button>
+                )}
+                <Button
+                  className={recommended ? "action latest" : "action"}
+                  aria-label="Monthly Story"
+                  onClick={() => open("monthly")}
+                >
+                  <CalendarDays />
+                  <Box component="span">
+                    {recommended ? "Suggested story" : "Monthly Story"}
+                    {recommended && (
+                      <Text component="small">
+                        {monthName(recommended.month, false)} ·{" "}
+                        {recommended.films.length}{" "}
+                        {recommended.films.length === 1 ? "watch" : "watches"}
+                      </Text>
+                    )}
+                  </Box>
+                </Button>
+              </Box>
+              <Divider />
+              <Box className="selected">
+                {m.poster ? (
+                  <Image src={art(m.poster)} alt={m.title + " poster"} />
+                ) : (
+                  <FilmIcon />
+                )}
+                <Box>
+                  <Title order={2}>{m.title || "Choose a film"}</Title>
+                  <Text>
+                    {[m.year, duration(m.runtime)]
+                      .filter(Boolean)
+                      .join("  ·  ")}
+                  </Text>
+                  <Box component="small">
+                    {m.director && "Dir. " + m.director}
+                  </Box>
+                </Box>
+                <Button
+                  className="icon"
+                  aria-label="Edit details"
+                  onClick={() => go("Text")}
+                >
+                  <ChevronRight />
+                </Button>
+              </Box>
+              {m.title && (
+                <Button className="subtle match" onClick={() => open("match")}>
+                  <ArrowLeftRight />
+                  Change film match
+                </Button>
+              )}
+              <Box className="row rating">
+                <Rating value={m.rating} change={(v) => film({ rating: v })} />
+                <Box className="row">
+                  <Button
+                    className="icon heart"
+                    aria-label="Like"
+                    aria-pressed={m.liked}
+                    onClick={() => film({ liked: !m.liked })}
+                  >
+                    <Heart />
+                  </Button>
+                  <Button
+                    className="icon"
+                    aria-label="Rewatch"
+                    aria-pressed={m.rewatch}
+                    onClick={() => film({ rewatch: !m.rewatch })}
+                  >
+                    <Repeat2 />
+                  </Button>
+                </Box>
+              </Box>
+              <Divider />
+              <Box className="row">
+                <Title order={3}>Artwork</Title>
+                <UploadButton
+                  className="upload"
+                  accept="image/jpeg,image/png,image/webp"
+                  onFile={upload}
+                >
+                  Upload
+                </UploadButton>
+              </Box>
+              {!p.grid && (
+                <Box className="media">
+                  {(Object.keys(media) as Media[]).map((k) => (
+                    <Button
+                      key={k}
+                      aria-pressed={mode === k}
+                      onClick={() => choose(k)}
+                    >
+                      {media[k]}
+                    </Button>
+                  ))}
+                </Box>
+              )}
+              {mode === "logo" && m.logo && (
+                <Button className="action" onClick={() => film({ logo: "" })}>
+                  Use title text
+                </Button>
+              )}
+              {gallery(false)}
+              {!list.length && (
+                <Text className="hint">
+                  No {media[mode].toLowerCase()} available. Upload your own
+                  image above.
+                </Text>
+              )}
+              {(list.length > 6 || list.some((u) => m.languages?.[u])) && (
+                <Button
+                  className="all"
+                  onClick={() => {
+                    filterBy("all");
+                    open("gallery");
+                  }}
+                >
+                  View all {list.length} {media[mode].toLowerCase()}{" "}
+                  <ChevronRight />
+                </Button>
+              )}
+            </>
+          )}
+
+          {tab === "Layout" && (
+            <>
+              <Title order={3}>Canvas size</Title>
+              <Box className="layouts">
+                {Object.entries(sizes).map(([k, v]) => (
+                  <Button
+                    aria-pressed={s.size === k}
+                    key={k}
+                    onClick={() =>
+                      patch({ size: k as Style["size"], ...positions })
+                    }
+                  >
+                    <Box
+                      component="span"
+                      style={{ aspectRatio: v[0] / v[1], height: 26 }}
+                    />
+                    {k} {v[2]}
+                  </Button>
+                ))}
+              </Box>
+              <Divider />
+              {p.grid ? (
+                <>
+                  <Title order={3}>Recap backdrop</Title>
+                  <UploadButton
+                    className="action"
+                    accept="image/jpeg,image/png,image/webp"
+                    onFile={(file) => upload(file, true)}
+                  >
+                    Upload backdrop
+                  </UploadButton>
+                  {m.still && (
+                    <Button
+                      className="action"
+                      onClick={() => change({ gridBackground: m.still })}
+                    >
+                      Use selected film backdrop
+                    </Button>
+                  )}
+                  {p.gridBackground && (
+                    <>
+                      {range("zoom", "Background zoom", 100, 260, 100)}
+                      <Button
+                        className="subtle"
+                        onClick={() => change({ gridBackground: "" })}
+                      >
+                        Remove backdrop
+                      </Button>
+                    </>
+                  )}
+                  <Text className="hint">
+                    Wide displays four films in a row. Other formats use two
+                    rows of two. Edit headings in Text.
+                  </Text>
+                </>
+              ) : (
+                <>
+                  <Title order={3}>Template</Title>
+                  <Box className="layouts">
+                    {templates.map((t, i) => (
+                      <Button
+                        aria-pressed={s.template === t}
+                        key={t}
+                        onClick={() => patch({ template: t, ...positions })}
+                      >
+                        <Box
+                          className={"thumb t" + i}
+                          style={{
+                            backgroundImage:
+                              "url(" + art(m.still || m.poster) + ")",
+                          }}
+                        >
+                          {usesPoster(t) && m.poster && (
+                            <Image alt="" src={art(m.poster)} />
+                          )}
+                          <Box component="b">{m.title}</Box>
+                        </Box>
+                        {t}
+                      </Button>
+                    ))}
+                  </Box>
+                  <Divider />
+                  <Box className="row">
+                    <Title order={3}>Framing</Title>
+                    <Button
+                      className="subtle"
+                      onClick={() => patch({ ...positions, scale: 1 })}
+                    >
+                      <RotateCcw />
+                      Reset
+                    </Button>
+                  </Box>
+                  <Text className="hint">
+                    Drag the image or title block directly on the canvas.
+                  </Text>
+                  {range("zoom", "Background zoom", 100, 260, 100)}
+                  {usesPoster(s.template) &&
+                    range("posterScale", "Poster size", 50, 140, 100)}
+                  {range("scale", "Title size", 55, 100, 100)}
+                </>
+              )}
+            </>
+          )}
+          {tab === "Style" && (
+            <>
+              <Box className="row">
+                <Title order={3}>Colors</Title>
+                <Button className="subtle" onClick={colors}>
+                  <ImageIcon />
+                  Match artwork
+                </Button>
+              </Box>
+              <Box className="colors">
+                {(["base", "color", "accent"] as const).map((k, i) => (
+                  <ColorInput
+                    key={k}
+                    label={["Base", "Text", "Stars"][i]}
+                    value={s[k]}
+                    onChange={(color) => {
+                      if (/^#[a-f0-9]{6}$/i.test(color))
+                        patch({ [k]: color }, true);
+                    }}
+                  />
+                ))}
+              </Box>
+              <Divider />
+              <Title order={3}>Title font</Title>
+              <Box className="layouts">
+                {fonts.map((f) => (
+                  <Button
+                    key={f}
+                    style={{ fontFamily: f, fontSize: 18 }}
+                    aria-pressed={s.font === f}
+                    onClick={() => patch({ font: f })}
+                  >
+                    {f.replace(" Variable", "")}
+                  </Button>
+                ))}
+              </Box>
+              {!p.grid && range("reviewSize", "Review text", 65, 150, 100)}
+              <Divider />
+              <Title order={3}>Effects</Title>
+              {(!p.grid || p.gridBackground) && (
+                <>
+                  {range("dark", "Darkness", 0, 95)}
+                  {range("blur", "Background blur", 0, 38, 1, "px")}
+                </>
+              )}
+              {range("vignette", "Vignette", 0, 100)}
+              {range("grain", "Grain", 0, 100)}
+              <Button
+                className="action smallPreview"
+                onClick={() => preview("preview")}
+              >
+                <Eye />
+                Preview
+              </Button>
+              <Button className="action" onClick={() => open("presets")}>
+                <Bookmark />
+                Style presets
+              </Button>
+              <Button
+                className="subtle"
+                onClick={() => patch(stylePreset(initialStyle))}
+              >
+                <RotateCcw />
+                Reset style
+              </Button>
+            </>
+          )}
+          {tab === "Layers" && (
+            <>
+              <Box className="row">
+                <Title order={3}>Layers</Title>
+                <Button
+                  className="subtle"
+                  onClick={() =>
+                    patch({ parts: { ...s.parts, [current]: {} } })
+                  }
+                >
+                  <RotateCcw />
+                  Reset layer
+                </Button>
+              </Box>
+              <Box className="layerList">
+                {Object.entries(layers).map(([id, label]) => (
+                  <Button
+                    className="action"
+                    key={id}
+                    aria-pressed={id === current}
+                    onClick={() => setPart(id as Part)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+              </Box>
+              <Text className="hint">
+                Drag on the canvas or resize with the corner handles. Empty
+                fields appear when filled in.
+              </Text>
+              <Box className="checks">
+                {(["hidden", "locked"] as const).map((k) => (
+                  <Checkbox
+                    key={k}
+                    checked={!!placement[k]}
+                    label={k === "hidden" ? "Hidden" : "Locked"}
+                    onChange={() => adjust({ [k]: !placement[k] })}
+                  />
+                ))}
+              </Box>
+              <Range
+                label="Layer size"
+                min={10}
+                max={300}
+                value={Math.round((placement.scale || 1) * 100)}
+                unit="%"
+                update={(v) => adjust({ scale: v / 100 }, true)}
+              />
+              {(["x", "y"] as const).map((axis, i) => (
+                <Range
+                  key={axis}
+                  label={axis.toUpperCase()}
+                  min={-size[i]}
+                  max={Number(size[i])}
+                  value={placement[axis] || 0}
+                  update={(v) => adjust({ [axis]: v }, true)}
+                />
+              ))}
+              {!["logo", "poster", "rating"].includes(current) && (
+                <Select
+                  label="Layer font"
+                  data={fonts}
+                  value={
+                    placement.font ||
+                    (["title", "heading"].includes(current) ? s.font : fonts[2])
+                  }
+                  onChange={(v) => adjust({ font: v || undefined })}
+                />
+              )}
+              {!["logo", "poster"].includes(current) && (
+                <ColorInput
+                  label="Layer color"
+                  value={
+                    placement.color ||
+                    (current === "rating" ? s.accent : s.color)
+                  }
+                  onChange={(color) => {
+                    if (/^#[a-f0-9]{6}$/i.test(color)) adjust({ color }, true);
+                  }}
+                />
+              )}
+              <Divider />
+              <Checkbox
+                checked={s.snap !== false}
+                label="Snap to guides"
+                onChange={() => patch({ snap: s.snap === false })}
+              />
+              <Checkbox
+                checked={!!s.auto}
+                label="Smart contrast and placement"
+                onChange={() => patch({ auto: !s.auto })}
+              />
+            </>
+          )}
+          {tab === "Text" && (
+            <>
+              <Title order={3}>{p.grid ? "Recap" : "Card details"}</Title>
+              {p.grid && (
+                <>
+                  {(["heading", "subheading", "credit"] as const).map((k) => (
+                    <TextInput
+                      key={k}
+                      label={k}
+                      value={p[k]}
+                      onChange={(e) => change({ [k]: e.target.value }, true)}
+                    />
+                  ))}
+                  <Divider />
+                  <Title order={3}>Film {idx + 1}</Title>
+                </>
+              )}
+              {!p.grid && (
+                <TextInput
+                  label="Top label"
+                  placeholder="Optional"
+                  maxLength={42}
+                  value={s.label}
+                  onChange={(e) => patch({ label: e.target.value }, true)}
+                />
+              )}
+              {(Object.keys(fields) as (keyof typeof fields)[])
+                .filter((k) => !p.grid || k === "title")
+                .map((k) => (
+                  <TextInput
+                    key={k}
+                    label={fields[k]}
+                    type={
+                      k === "runtime"
+                        ? "number"
+                        : k === "date"
+                          ? "date"
+                          : "text"
+                    }
+                    value={m[k]}
+                    onChange={(e) => film({ [k]: e.target.value }, true)}
+                  />
+                ))}
+              {!p.grid && (
+                <Textarea
+                  label="Review"
+                  placeholder="Write a few words…"
+                  rows={4}
+                  value={m.review}
+                  onChange={(e) => film({ review: e.target.value }, true)}
+                />
+              )}
+              <Divider />
+              <Title order={3}>Visible elements</Title>
+              <Box className="checks">
+                {(Object.keys(s.show) as (keyof Style["show"])[])
+                  .filter((k) => !p.grid || k === "rating" || k === "credit")
+                  .map((k) => (
+                    <Checkbox
+                      key={k}
+                      label={k === "badges" ? "Like & rewatch" : k}
+                      checked={s.show[k]}
+                      onChange={() =>
+                        patch({ show: { ...s.show, [k]: !s.show[k] } })
+                      }
+                    />
+                  ))}
+              </Box>
+            </>
+          )}
+        </Box>
+      </Box>
+      {modal === "monthly" && (
+        <Monthly
+          defaultCredit={member.credit}
+          key={handle}
+          handle={handle}
+          initial={recommended}
+          close={close}
+        />
+      )}
+      {modal === "latest" && (
+        <Modal title="Latest film" close={close}>
+          <Text className="status">
+            <LoaderCircle className="animate-spin" />
+            Loading artwork… @{handle}
+          </Text>
+          <Button className="action" onClick={close}>
+            Cancel
+          </Button>
+        </Modal>
+      )}
+      {inLibrary && (
+        <Library
+          owner={member.owner}
+
+          p={p}
+          stage={stage}
+          ready={
+            !note.startsWith("Loading") &&
+            (!p.grid || p.films.every((f) => !!f.title))
+          }
+          close={close}
+          load={(project) => {
+            change({ ...project, gridBackground: project.gridBackground });
+            focusSlot(0);
+            choose(
+              project.grid || !project.films[0].still ? "poster" : "still",
+            );
+            go("Film");
+            close();
+          }}
+        />
+      )}
+      {(modal === "match" || modal === "import" || modal === "search") && (
+        <Source
+          flow={flow}
+          handle={handle}
+          diary={modal === "import"}
+          pick={pick}
+          close={close}
+        />
+      )}
+      {modal === "gallery" && (
+        <Modal title={media[mode]} close={close}>
+          {gallery(true)}
+        </Modal>
+      )}
+      {modal === "preview" && (
+        <Modal title="Preview" close={close}>
+          <Image className="large" src={src} alt="Full poster preview" />
+          <Button className="primary" onClick={() => preview("export")}>
+            <Download /> Export
+          </Button>
+        </Modal>
+      )}
+      {modal === "export" && (
+        <Modal
+          title="Export poster"
+          close={() => {
+            if (!rendering) close();
+          }}
+        >
+          <Image className="exportPic" src={src} alt="Export preview" />
+          <Text className="hint">
+            {out.width} × {out.height} px · {size[2]} {note}
+          </Text>
+          <Box className="segment">
+            {["png", "jpeg", "webm"].map((k) => (
+              <Button
+                key={k}
+                disabled={
+                  rendering ||
+                  (k === "webm" &&
+                    (typeof MediaRecorder === "undefined" ||
+                      !MediaRecorder.isTypeSupported("video/webm") ||
+                      !HTMLCanvasElement.prototype.captureStream))
+                }
+                aria-pressed={format === k}
+                onClick={() => fileType(k)}
+              >
+                {k === "webm" ? "Motion" : k === "png" ? "PNG" : "JPG"}
+              </Button>
+            ))}
+          </Box>
+          {video ? (
+            <>
+              <Select
+                label="Motion effect"
+                disabled={rendering}
+                data={["Light sweep", "Floating dust"].map((value) => ({
+                  value,
+                  label: value,
+                }))}
+                value={effect}
+                onChange={(v) => v && setEffect(v)}
+              />
+              <Text className="hint">
+                4 seconds · silent WebM · original size
+              </Text>
+            </>
+          ) : (
+            <Box className="segment">
+              {["0", "2048", "4096"].map((v, i) => (
+                <Button
+                  disabled={rendering}
+                  key={v}
+                  aria-pressed={edge === v}
+                  onClick={() => setEdge(v)}
+                >
+                  {["Original", "2K", "4K"][i]}
+                </Button>
+              ))}
+            </Box>
+          )}
+          <Button
+            disabled={rendering}
+            className="primary"
+            onClick={() => download()}
+          >
+            <Download />
+            {rendering
+              ? "Rendering…"
+              : "Download" +
+                " " +
+                (video ? "WebM" : format === "png" ? "PNG" : "JPG")}
+          </Button>
+          {typeof navigator.share === "function" && (
+            <Button
+              disabled={rendering}
+              className="action"
+              onClick={() => download(true)}
+            >
+              <Share2 /> Share
+            </Button>
+          )}
+        </Modal>
+      )}
+      {modal === "more" && (
+        <Modal title="Project options" close={close}>
+          <Button className="action" onClick={() => open("presets")}>
+            Style presets
+          </Button>
+          <Button
+            className="action"
+            onClick={() => {
+              pick([{ ...blank, title: "Untitled" }]);
+              collapse(false);
+              go("Text");
+            }}
+          >
+            Start a custom film
+          </Button>
+          <Button className="action" onClick={() => open("reset")}>
+            Reset project
+          </Button>
+          <Text className="hint">
+            One draft is saved in this browser, including uploaded images.
+            Letterboxd imports and film searches use online services.
+          </Text>
+          <Text className="hint">
+            Artwork from TMDB and Cinemeta. This product uses the TMDB API when
+            configured but is not endorsed or certified by TMDB.
+          </Text>
+        </Modal>
+      )}
+      {modal === "reset" && (
+        <Modal title="Reset this draft?" close={close}>
+          <Text>
+            Replace the current project with the sample. Your saved presets will
+            stay.
+          </Text>
+          <Button className="primary" onClick={clear}>
+            Reset project
+          </Button>
+        </Modal>
+      )}
+      {modal === "presets" && (
+        <Modal title="Style presets" close={close}>
+          <TextInput
+            aria-label="Preset name"
+            placeholder="Preset name"
+            maxLength={40}
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+          <Button
+            className="primary"
+            disabled={!name.trim()}
+            onClick={() => {
+              styles({ ...presets, [name.trim()]: stylePreset(s) });
+              setName("");
+              say("Style saved");
+            }}
+          >
+            Save current style
+          </Button>
+          {Object.entries(presets).map(([k, v]) => (
+            <Box className="row" key={k}>
+              <Button
+                className="action"
+                onClick={() => {
+                  patch(v);
+                  close();
+                }}
+              >
+                {k}
+              </Button>
+              <Button
+                className="subtle"
+                onClick={() => {
+                  const copy = { ...presets };
+                  delete copy[k];
+                  styles(copy);
+                }}
+              >
+                Delete
+              </Button>
+            </Box>
+          ))}
+        </Modal>
+      )}
+      {toast && (
+        <Box className="toast" role="status">
+          {toast}
+        </Box>
+      )}
+    </Box>
+  );
+}

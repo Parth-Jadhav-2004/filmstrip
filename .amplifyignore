@@ -1,0 +1,14 @@
+# Local data, test outputs and design references are never build inputs.
+.env*
+*.db*
+.secrets/
+amplify.local.json
+.test-*
+story-examples/
+CineCard-Studio-Report.*
+.agents/
+.clerk/
+*.log
+.next/
+node_modules/
+.amplify/

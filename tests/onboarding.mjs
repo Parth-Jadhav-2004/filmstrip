@@ -1,0 +1,135 @@
+import { chromium } from "playwright-core";
+import { cleanup, testAccount, base, call } from "./session.mjs";
+import { randomUUID } from "node:crypto";
+import assert from "node:assert/strict";
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || undefined,
+});
+try {
+  const page = await browser.newPage();
+  page.setDefaultTimeout(18000);
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(e.message));
+  const click = (name) =>
+    page.getByRole("button", { name, exact: true }).click();
+  const { name, password } = await testAccount(page);
+  async function layout(label) {
+    await page.evaluate(() => document.fonts.ready);
+    for (const width of [1440, 1024, 768, 430, 390, 375, 320]) {
+      await page.setViewportSize({ width, height: width === 320 ? 650 : 900 });
+      await page.waitForTimeout(120);
+      const size = await page.evaluate(() => document.body.scrollWidth);
+      if (process.env.TEST_SCREENS)
+        await page.screenshot({
+          path: ".next/" + label + width + ".png",
+          fullPage: true,
+        });
+      assert(
+        size <= width + 1,
+        label + " at " + width + " has content width " + size,
+      );
+    }
+  }
+  await page.goto(base + "/dashboard");
+  await page.waitForURL("**/login");
+  await page.goto(base);
+  await layout("landing");
+  await page.getByText("Get started").click();
+  await page.waitForURL("**/signup");
+  await page.getByLabel("Password", { exact: true }).waitFor();
+  await layout("signup");
+  async function checkCredentialsForm() {
+    assert.deepEqual(
+      await page
+        .locator(".authForm input")
+        .evaluateAll((inputs) => inputs.map((input) => input.name)),
+      ["name", "password"],
+    );
+    assert.equal(await page.locator('a[href="/forgot-password"]').count(), 0);
+  }
+  await checkCredentialsForm();
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await click("Create account");
+  await page.waitForURL("**/onboarding/profile");
+  await call(page, { action: "preview" }, 403);
+  await page.getByLabel("Display name").fill("Dakota");
+  await click("Continue");
+  await page.waitForURL("**/onboarding/letterboxd");
+  await page.goto(base + "/dashboard");
+  await page.waitForURL("**/onboarding/letterboxd");
+  await page.route("**/api/diary?*", (r) =>
+    r.fulfill({
+      json: [{ title: "A sample", date: "2026-12-04", poster: "/film/p3.jpg" }],
+    }),
+  );
+  await page
+    .getByLabel(/Letterboxd username/)
+    .fill("https://letterboxd.com/filmtest/");
+  await click("Check profile");
+  await page.getByText("@filmtest").waitFor();
+  await click("Continue with manual film search");
+  await page.waitForURL("**/onboarding/preferences");
+  await layout("prefs");
+  await click("Continue");
+  await page.waitForURL("**/onboarding/preview");
+  await page.locator("canvas").first().waitFor();
+  await layout("first");
+  await click("Open dashboard");
+  await page.waitForURL("**/dashboard");
+  await page.locator(".tiles img").nth(5).waitFor();
+  await layout("home");
+  await click("Edit sample poster");
+  await page.waitForURL("**/editor/*");
+  await page.locator("canvas").first().waitFor();
+  await layout("studio");
+  await click("Look");
+  await click("Layout");
+  await click("Expand canvas");
+  await page.getByRole("link", { name: "Filmstrip dashboard" }).click();
+  await page.waitForURL("**/dashboard");
+  await page.getByText("Continue editing").waitFor();
+  await page.goto(base + "/library");
+  await click("Manage projects");
+  await page.getByRole("dialog").waitFor();
+  await click("Close");
+  await page.goto(base + "/settings");
+  await layout("settings");
+  await page.getByText("@" + name, { exact: true }).waitFor();
+  await page.locator(".cl-userButtonTrigger").waitFor();
+  await page.getByLabel(/Letterboxd username/).fill("filmtest");
+  await click("Check profile");
+  await click("Confirm profile");
+  await page.getByText("Letterboxd · @filmtest").waitFor();
+  await click("Sign out");
+  await page.waitForURL("**/login", { timeout: 8000 });
+  await checkCredentialsForm();
+  for (const action of ["register", "login", "logout"])
+    await call(page, { action }, 401);
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password", { exact: true }).fill(randomUUID());
+  await click("Log in");
+  await page.getByRole("alert").waitFor();
+  await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await click("Log in");
+  await page.waitForURL("**/dashboard");
+  await page.getByText("Latest · A sample").waitFor();
+  assert.equal(await page.getByText("Import from Letterboxd").count(), 0);
+  await click("Browse diary");
+  const diary = page.getByRole("dialog", { name: "My diary" });
+  await diary.getByText("A sample").waitFor();
+  assert.equal(await diary.getByRole("textbox").count(), 0);
+  await click("Other sources");
+  await page.getByLabel("Username or review URL").waitFor();
+  await click("Back to my diary");
+  await diary.getByText("A sample").waitFor();
+  await click("Close");
+  assert.deepEqual(errors, []);
+  console.log(
+    "Registration, setup, redirects, draft, username login and responsive pages passed",
+  );
+} finally {
+  await browser.close();
+  await cleanup();
+}

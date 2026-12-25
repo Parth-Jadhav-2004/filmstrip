@@ -1,0 +1,16 @@
+node_modules/
+.next/
+out/
+.env*
+story-examples/
+CineCard-Studio-Report.*
+*.tsbuildinfo
+next-env.d.ts
+*.log
+.test-*
+*.db*
+/.amplify/
+/.clerk/
+
+.secrets/
+/amplify.local.json

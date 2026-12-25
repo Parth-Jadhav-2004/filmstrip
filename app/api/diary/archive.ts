@@ -1,0 +1,112 @@
+import type { Film } from "../../model";
+import { publicFeed } from "./feed";
+import { database, type Database } from "../library/database";
+
+export const day = 86_400_000;
+const batchSize = 4;
+
+// Each repeat viewing has its own Letterboxd permalink. Remove review text before persistence.
+export function diaryEntries(rows: Film[]) {
+  return rows
+    .filter(
+      (f) =>
+        f.title &&
+        /^\d{4}-\d{2}-\d{2}$/.test(f.date) &&
+        Number.isFinite(Date.parse(f.date)) &&
+        new Date(f.date).toISOString().startsWith(f.date),
+    )
+    .map((f) => ({ ...f, review: "" }));
+}
+
+export async function saveDiary(
+  db: Database,
+  user: string,
+  films: Film[],
+  owner?: string,
+) {
+  const handle = user.toLowerCase();
+  // Recheck the link in the write itself in case it changed during the RSS request.
+  const statements = films.map((f) => ({
+    sql: `INSERT INTO diary_entries(owner,handle,entry_key,watched,film)
+   SELECT owner,lower(handle),?,?,? FROM diary_profiles WHERE lower(handle)=? ${owner ? "AND owner=?" : ""}
+   ON CONFLICT(owner,handle,entry_key) DO UPDATE SET watched=excluded.watched, film=excluded.film`,
+    args: [
+      f.link || JSON.stringify([f.date, f.title, f.year]),
+      f.date,
+      JSON.stringify(f),
+      handle,
+      ...(owner ? [owner] : []),
+    ] as (number | string)[],
+  }));
+  // Only the scheduled run marks the whole profile group complete for this UTC day.
+  if (!owner)
+    statements.push({
+      sql: `INSERT INTO diary_sync(owner,handle,completed)
+   SELECT owner,lower(handle),? FROM diary_profiles WHERE lower(handle)=?
+   ON CONFLICT(owner) DO UPDATE SET handle=excluded.handle,completed=excluded.completed`,
+      args: [Date.now(), handle],
+    });
+  if (statements.length) await db.batch(statements);
+}
+export async function readArchive(
+  db: Database,
+  owner: string,
+  user: string,
+  requested: string,
+  preferred: string,
+) {
+  const args = [owner, user.toLowerCase()];
+  const scope =
+    "FROM diary_entries e JOIN diary_profiles p ON p.owner=e.owner AND lower(p.handle)=e.handle WHERE e.owner=? AND e.handle=?";
+  const available = await db.execute({
+    sql:
+      "SELECT DISTINCT substr(e.watched,1,7) AS month " +
+      scope +
+      " ORDER BY month DESC",
+    args,
+  });
+  const months = available.rows.map((row) => String(row.month));
+  const month =
+    requested || (months.includes(preferred) ? preferred : months[0]) || "";
+  const records = await db.execute({
+    sql:
+      "SELECT e.film " +
+      scope +
+      " AND e.watched>=? AND e.watched<=? ORDER BY e.watched,e.entry_key",
+    args: [...args, month + "-01", month + "-31"],
+  });
+  const status = await db.execute({
+    sql: "SELECT completed FROM diary_sync WHERE owner=? AND handle=?",
+    args,
+  });
+  return {
+    films: records.rows.map((row) => JSON.parse(String(row.film)) as Film),
+    months,
+    month,
+    lastDaily: Number(status.rows[0]?.completed || 0),
+  };
+}
+
+export async function syncBatch(after: string) {
+  const db = await database();
+  const due = await db.execute({
+    sql: `SELECT DISTINCT lower(p.handle) AS username FROM diary_profiles p
+ LEFT JOIN diary_sync s ON s.owner=p.owner AND s.handle=lower(p.handle)
+ WHERE lower(p.handle)>? AND (s.completed IS NULL OR s.completed<?)
+ ORDER BY username LIMIT ?`,
+    args: [after, Math.floor(Date.now() / day) * day, batchSize + 1],
+  });
+  const users = due.rows.slice(0, batchSize).map((r) => String(r.username));
+  const results = await Promise.allSettled(
+    users.map(async (user) => {
+      const feed = await publicFeed(user);
+      if (!feed.ok) throw Error("Diary unavailable");
+      await saveDiary(db, user, diaryEntries(await feed.json()));
+    }),
+  );
+  return {
+    next: due.rows.length > batchSize ? users.at(-1) : null,
+    processed: users.length,
+    failed: results.filter((r) => r.status === "rejected").length,
+  };
+}
