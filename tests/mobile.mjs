@@ -97,9 +97,85 @@ try {
   });
   await click("Done");
   await click("Export");
-  await page.getByRole("dialog").getByText("Download PNG").waitFor();
+  const dialog = page.getByRole("dialog");
+  const action = (name) => dialog.getByRole("button", { name, exact: true });
+  await action("Download PNG").waitFor();
   await shot("export");
   await click("Close");
+
+  // Simulate the native sheet without ever sending a file to another app.
+  await page.evaluate(() => {
+    window.shares = [];
+    window.result = "AbortError";
+    navigator.canShare = ({ files }) =>
+      window.result !== "unsupported" &&
+      files.length === 1 &&
+      files[0] instanceof File;
+    navigator.share = async ({ files: [file] }) => {
+      const active = navigator.userActivation.isActive;
+      const image = await createImageBitmap(file);
+      window.shares.push([
+        file.name,
+        file.type,
+        image.width,
+        image.height,
+        active,
+      ]);
+      image.close();
+      if (window.result) throw new DOMException("Sheet closed", window.result);
+    };
+  });
+  const downloads = [];
+  page.on("download", (file) => downloads.push(file.suggestedFilename()));
+  const editorUrl = page.url();
+  await click("Export");
+  const share = action("Save or share");
+  await share.waitFor();
+  assert(
+    await share.evaluate((button) => button.classList.contains("primary")),
+  );
+  await share.tap();
+  await page.waitForFunction(() => window.shares.length === 1);
+  await dialog.locator("button.primary:enabled").waitFor();
+  assert.equal(await dialog.getByRole("alert").count(), 0);
+  assert.equal(page.url(), editorUrl);
+  await click("4K");
+  await click("JPG");
+  await click("2K");
+  await page.evaluate(() => {
+    window.result = "NotAllowedError";
+  });
+  await share.tap();
+  await dialog.getByRole("alert").waitFor();
+  assert(await action("Download JPG").isEnabled());
+  assert.deepEqual(downloads, []);
+  await page.evaluate(() => {
+    window.result = "";
+  });
+  await share.tap();
+  await dialog.waitFor({ state: "hidden" });
+  assert.deepEqual(await page.evaluate(() => window.shares), [
+    ["blade-runner-2049-4x5.png", "image/png", 1080, 1350, true],
+    ["blade-runner-2049-4x5.jpg", "image/jpeg", 1638, 2048, true],
+    ["blade-runner-2049-4x5.jpg", "image/jpeg", 1638, 2048, true],
+  ]);
+  assert.equal(page.url(), editorUrl);
+  assert.deepEqual(downloads, []);
+  await page.evaluate(() => {
+    window.result = "unsupported";
+  });
+  await click("Export");
+  await dialog.locator("button.primary:enabled").waitFor();
+  assert.equal(await share.count(), 0);
+  const download = page.waitForEvent("download");
+  await action("Download JPG").tap();
+  assert.equal(
+    (await download).suggestedFilename(),
+    "blade-runner-2049-4x5.jpg",
+  );
+  console.log(
+    "Mobile image sharing, cancellation, format changes and download fallback passed",
+  );
   await page.goto(base + "/dashboard");
   await page.getByText("Continue editing").waitFor();
   await shot("dashboard");

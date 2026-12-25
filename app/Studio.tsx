@@ -2,7 +2,6 @@
 
 import {
   ToolButton as Button,
-  Anchor,
   Box,
   Text,
   Image,
@@ -22,7 +21,8 @@ import { compose, type Member } from "./profile";
 import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
 import { demo, thumbnail } from "./model";
 import { Library } from "./Library";
-import { resolution, still, motion } from "./export";
+import { resolution } from "./export";
+import { ExportActions } from "./ExportActions";
 import Poster from "./Poster";
 import { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
@@ -57,7 +57,6 @@ import {
   ChevronRight,
   ArrowLeftRight,
   Crop,
-  Share2,
   MoreHorizontal,
 } from "lucide-react";
 import { Modal, UploadButton } from "./controls";
@@ -388,7 +387,6 @@ export default function Studio({
       Record<string, ReturnType<typeof stylePreset>>
     >({}),
     [name, setName] = useState("");
-  const downloadLink = useRef<HTMLAnchorElement>(null);
   const stage = useRef<Konva.Stage>(null),
     [src, snapshot] = useState(""),
     [format, fileType] = useState("png"),
@@ -849,51 +847,6 @@ export default function Studio({
     snapshot(stage.current.getLayers()[0].toDataURL({ pixelRatio: 1 }));
     open(target);
   }
-  async function download(share = false) {
-    const layer = stage.current?.getLayers()[0];
-    if (!layer || rendering) return;
-    render(true);
-    try {
-      const blob = video
-        ? await motion(layer, effect)
-        : await still(layer, format, edge);
-      if (!blob) return say("Export failed. Try another image.");
-      const slug =
-        (p.grid ? p.heading : m.title)
-          .trim()
-          .replace(/[^\p{L}\p{N}]+/gu, "-")
-          .toLowerCase() || "filmstrip";
-      const file = new File(
-        [blob],
-        slug +
-          "-" +
-          size[2].replace(":", "x") +
-          "." +
-          (format === "jpeg" ? "jpg" : format),
-        { type: blob.type },
-      );
-      if (share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file] });
-          close();
-        } catch {}
-        return;
-      }
-      const a = downloadLink.current;
-      if (!a) return;
-      a.download = file.name;
-      const url = URL.createObjectURL(file);
-      a.href = url;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      close();
-      say("Poster exported");
-    } catch {
-      say("Export failed. Try another format.");
-    } finally {
-      render(false);
-    }
-  }
   function applyArt(key: Media, url: string, upload = false) {
     const extra = upload
       ? { [key + "s"]: [url, ...m[(key + "s") as "stills"]] }
@@ -1106,7 +1059,6 @@ export default function Studio({
 
       data-collapsed={collapsed}
     >
-      <Anchor ref={downloadLink} hidden aria-hidden tabIndex={-1} />
       <Box component="header" className="topbar">
         <SectionLink
           href="/dashboard"
@@ -1869,7 +1821,7 @@ export default function Studio({
           }}
         >
           <Image className="exportPic" src={src} alt="Export preview" />
-          <Text className="hint">
+          <Text className="hint exportSize">
             {out.width} × {out.height} px · {size[2]} {note}
           </Text>
           <Box className="segment">
@@ -1920,27 +1872,20 @@ export default function Studio({
               ))}
             </Box>
           )}
-          <Button
-            disabled={rendering}
-            className="primary"
-            onClick={() => download()}
-          >
-            <Download />
-            {rendering
-              ? "Rendering…"
-              : "Download" +
-                " " +
-                (video ? "WebM" : format === "png" ? "PNG" : "JPG")}
-          </Button>
-          {typeof navigator.share === "function" && (
-            <Button
-              disabled={rendering}
-              className="action"
-              onClick={() => download(true)}
-            >
-              <Share2 /> Share
-            </Button>
-          )}
+          <ExportActions
+            key={format + edge}
+            stage={stage}
+            title={p.grid ? p.heading : m.title}
+            ratio={size[2]}
+            format={format}
+            edge={edge}
+            effect={effect}
+            mobile={mobile}
+            busy={rendering}
+            setBusy={render}
+            close={close}
+            say={say}
+          />
         </Modal>
       )}
       {modal === "more" && (

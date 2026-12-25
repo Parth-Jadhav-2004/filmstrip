@@ -276,6 +276,32 @@
   .dialog-content .dialog-body:has(.storyEditor, .searchForm, .results) {
     flex: 1;
   }
+  .dialog-content .dialog-body:has(.exportPic) {
+    flex: 1;
+    gap: 12px;
+  }
+  .dialog-content .dialog-body > .exportPic {
+    flex: 1 1 0;
+    width: 100%;
+    min-height: 110px;
+    max-height: none;
+    object-fit: contain;
+  }
+  .exportSize {
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .dialog-body:has(.exportPic) > button {
+    height: 48px;
+    font-size: 15px;
+  }
+  .dialog-body:has(.exportPic) > .segment button {
+    height: 38px;
+  }
+  .dialog-body:has(.exportPic) > [role="alert"] {
+    color: var(--destructive);
+    text-align: center;
+  }
   .dialog-content:has(.storyEditor) .dialog-body {
     overflow: hidden;
     padding: 0;
