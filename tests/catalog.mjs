@@ -1,0 +1,165 @@
+import { PGlite } from "@electric-sql/pglite";
+import { readFile } from "node:fs/promises";
+import { registerHooks } from "node:module";
+import assert from "node:assert/strict";
+import { postgresStore } from "../app/api/library/database.ts";
+
+process.env.TMDB_READ_TOKEN = "fixture";
+process.env.TMDB_REQUESTS_PER_SECOND = "20";
+const pg = new PGlite();
+await pg.exec("CREATE ROLE anon; CREATE ROLE authenticated;");
+await pg.exec(
+  await readFile(
+    "migrations/20261225134418_catalog_cache_and_request_limits.sql",
+    "utf8",
+  ),
+);
+const store = postgresStore({
+  async query(sql, args) {
+    const result = await pg.query(sql, args);
+    return { rows: result.rows, rowCount: result.affectedRows };
+  },
+});
+await pg.exec("CREATE TABLE users(name text primary key)");
+await pg.exec(
+  await readFile(
+    "migrations/20261225135910_private_admin_usage_counters.sql",
+    "utf8",
+  ),
+);
+globalThis.catalogDB = store;
+const hooks = registerHooks({
+  resolve(specifier, ctx, next) {
+    if (specifier === "../library/database")
+      return {
+        url: "data:text/javascript,export const database=async()=>globalThis.catalogDB",
+        shortCircuit: true,
+      };
+    if (specifier.startsWith(".") && ctx.parentURL?.includes("/app/"))
+      return next(specifier + ".ts", ctx);
+    return next(specifier, ctx);
+  },
+});
+const { createCatalog, ProviderError } =
+  await import("../app/api/catalog/cache.ts");
+const { GET } = await import("../app/api/catalog/route.ts");
+hooks.deregister();
+const events = [];
+const log = console.info;
+console.info = (message) => events.push(JSON.parse(message));
+try {
+  const clients = Array.from({ length: 5 }, () =>
+    createCatalog(async () => store),
+  );
+  let count = 0;
+  const lookup = () => {
+    count++;
+    return Promise.resolve("ok");
+  };
+  const same = await Promise.all(
+    Array.from({ length: 200 }, (_, i) =>
+      clients[i % 5]("tmdb", "search", "same", lookup),
+    ),
+  );
+  assert(same.every((value) => value === "ok"));
+  assert.equal(count, 1);
+  const times = [];
+  await Promise.all(
+    Array.from({ length: 200 }, (_, i) =>
+      clients[i % 5]("tmdb", "search", "unique" + i, async () => {
+        times.push(Date.now());
+        return i;
+      }),
+    ),
+  );
+  const elapsed = times.at(-1) - times[0];
+  assert.equal(times.length, 200);
+  assert(elapsed >= 9750, String(elapsed));
+  const peak = Math.max(
+    ...times.map((t) => times.filter((x) => x >= t && x < t + 1000).length),
+  );
+  assert(peak <= 20, String(peak));
+  console.log({
+    identicalSearches: 200,
+    sharedCalls: count,
+    uniqueSearches: times.length,
+    elapsed,
+    peak,
+  });
+  const requests = [];
+  let fail = false;
+  const movie = {
+    id: 12,
+    media_type: "movie",
+    title: "Fixture",
+    release_date: "2026-01-01",
+    poster_path: "/a.jpg",
+    backdrop_path: "/b.jpg",
+  };
+  globalThis.fetch = async (url) => {
+    requests.push(url);
+    if (url.includes("strem.io"))
+      return Response.json({
+        metas: [
+          { id: "tt123", name: "Backup", type: "movie", releaseInfo: "2026" },
+        ],
+      });
+    if (fail)
+      return new Response(null, {
+        status: 429,
+        headers: { "retry-after": "20" },
+      });
+    if (url.includes("/images"))
+      return Response.json({ posters: [{ file_path: "/other.jpg" }] });
+    if (url.includes("/search/")) return Response.json({ results: [movie] });
+    return Response.json(movie);
+  };
+  const get = async (q) => {
+    const res = await GET(
+      new Request("https://filmstrip.test/api/catalog?" + q),
+    );
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+  assert.equal((await get("q=Fixture"))[0].id, "12");
+  await get("q=fixture");
+  await get("id=12");
+  assert.equal(requests.length, 2);
+  assert(!requests.some((url) => url.includes("/images")));
+  assert((await get("id=12&gallery=1")).posters[0].endsWith("/other.jpg"));
+  await get("id=12&gallery=1");
+  assert.equal(requests.length, 3);
+  let attempts = 0;
+  await clients[0]("tmdb", "search", "retry", async () => {
+    if (!attempts++) throw new ProviderError(429, "0");
+    return true;
+  });
+  assert.equal(attempts, 2);
+  fail = true;
+  await pg.exec("UPDATE catalog_cache SET expires=expires-86400000");
+  assert.equal((await get("q=fixture"))[0].title, "Fixture");
+  assert.equal((await get("q=missing"))[0].title, "Backup");
+  assert.equal(
+    requests.filter((url) => url.includes("themoviedb.org")).length,
+    4,
+  );
+  assert(events.some((e) => e.event === "failure" && e.value === 429));
+  assert(!JSON.stringify(events).includes("fixture"));
+  const totals = Object.fromEntries(
+    (
+      await pg.query(
+        "SELECT metric,sum(total) AS total FROM admin_usage GROUP BY metric",
+      )
+    ).rows.map((r) => [r.metric, Number(r.total)]),
+  );
+  assert.equal(totals.live, 4);
+  assert.equal(totals["429"], 1);
+  assert.equal(totals.fallback, 1);
+  assert.equal(totals.hit, 2);
+  console.log(
+    "Cache, gallery, cooldown, retry, stale results, fallback and telemetry passed",
+  );
+} finally {
+  console.info = log;
+  await pg.close();
+}

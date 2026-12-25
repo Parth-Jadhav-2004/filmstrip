@@ -28,21 +28,8 @@ type Account = {
   letterboxd: string;
 };
 import { projectPrefix } from "./profile";
-export async function requestLibrary(body?: object) {
-  const r = await fetch(
-    "/api/library",
-    body
-      ? {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(body),
-        }
-      : { cache: "no-store" },
-  );
-  const data = await r.json();
-  if (!r.ok) throw Error(data.error);
-  return data;
-}
+import { requestLibrary } from "./libraryClient";
+import { saveLocal, syncItem, syncWarning } from "./cloud";
 function Batch({
   items,
   finish,
@@ -162,6 +149,17 @@ export function Library({
 
     setAccount(info);
   }
+  async function saveCopy(item: Saved) {
+    await saveLocal(owner, item.id, false, item);
+    await reload();
+    say("Saved locally");
+    try {
+      await syncItem(owner, item.id, false);
+      say("Saved to cloud");
+    } catch (error) {
+      say(syncWarning(error));
+    }
+  }
   function save(id = crypto.randomUUID() as string, label = name) {
     return run(async () => {
       if (!stage?.current || !ready)
@@ -169,15 +167,13 @@ export function Library({
       const thumb = stage.current
         .getLayers()[0]
         .toDataURL({ pixelRatio: 0.12, mimeType: "image/jpeg" });
-      await set(prefix + id, {
+      await saveCopy({
         id,
         name: label.trim(),
         thumb,
         project: p,
         modified: Date.now(),
       });
-      await reload();
-      say("Saved on this device");
     });
   }
   function verify(key: string, label: string, fn: () => void) {
@@ -278,13 +274,12 @@ export function Library({
                             disabled={busy || !newName.trim()}
                             onClick={() =>
                               run(async () => {
-                                await set(prefix + item.id, {
+                                await saveCopy({
                                   ...item,
                                   name: newName.trim(),
                                   modified: Date.now(),
                                 });
                                 edit("");
-                                await reload();
                               })
                             }
                           >
@@ -353,8 +348,8 @@ export function Library({
           {account?.name && (
             <Text className="hint">
               {account?.hosted ? "Hosted library" : "Local server library"} ·
-              Only projects you upload are synced, including artwork and
-              reviews. Downloads create a new device copy.
+              Drafts and named copies sync automatically, including artwork and
+              reviews. Downloads create a separate device copy.
             </Text>
           )}
           {!account && busy ? (
@@ -393,7 +388,9 @@ export function Library({
                         });
                         const id = crypto.randomUUID();
                         await set(prefix + id, {
-                          ...v,
+                          project: v.project,
+                          thumb: v.thumb,
+                          name: v.name,
                           id,
                           modified: Date.now(),
                         });
@@ -429,12 +426,19 @@ export function Library({
                       other ? "Replace on server" : "Upload",
                       () =>
                         run(async () => {
-                          await requestLibrary({
+                          const result = await requestLibrary({
                             action: "push",
+                            owner,
                             item,
                             id: item.id,
                             modified: other?.modified,
                           });
+                          await set(prefix + item.id, {
+                            ...item,
+                            revision: result.modified,
+                            pending: undefined,
+                          });
+                          await reload();
                           await refresh();
                           say("Project synced");
                         }),

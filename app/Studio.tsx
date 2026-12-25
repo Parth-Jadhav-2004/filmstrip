@@ -15,9 +15,10 @@ import {
   Checkbox,
   Textarea,
 } from "./ui/editor";
-import { createDiary } from "./diary";
+import { createDiary, enrich, loadGallery } from "./diary";
 import { CalendarDays, UserRound, LoaderCircle } from "lucide-react";
-import { draftKey, compose, type Member } from "./profile";
+import { compose, type Member } from "./profile";
+import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
 import { demo } from "./model";
 import { Library } from "./Library";
 import { resolution, still, motion } from "./export";
@@ -344,7 +345,7 @@ function Workspace({
   );
 }
 export default function Studio({ member, id }: { member: Member; id: string }) {
-  const key = draftKey(member.owner) + ":" + id;
+  const restored = useRef<Project | null>(null);
   const [mobile, setMobile] = useState(false);
   const [collapsed, collapse] = useState(false);
   useEffect(() => {
@@ -369,7 +370,7 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     [toast, say] = useState(""),
     [note, setNote] = useState("Loading artwork…"),
     [ready, init] = useState(false),
-    [saved, saveStatus] = useState(false);
+    [saved, saveStatus] = useState("Saving…");
   const [presets, styles] = useState<
       Record<string, ReturnType<typeof stylePreset>>
     >({}),
@@ -388,6 +389,87 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     idx = p.grid ? slot : 0,
     m = p.films[idx],
     size = sizes[s.size];
+  const [loadingArt, setLoadingArt] = useState(false);
+  const canLoadArt =
+    !m.galleryLoaded && (/^\d+$/.test(m.id) || (!m.id && !!m.title));
+  // Render search artwork immediately. Late responses must preserve edits,
+  // including uploaded artwork, and never change another film or grid slot.
+  useEffect(() => {
+    if (p.grid || !m.needsDetails) return;
+    let cancelled = false;
+    async function resolveDetails() {
+      let details = await enrich(m, !m.id);
+      if (details === m && !cancelled) {
+        // A burst of searches may temporarily take priority over credits.
+        await new Promise((resolve) => setTimeout(resolve, 3000));
+        if (!cancelled) details = await enrich(m, !m.id);
+      }
+      return details;
+    }
+    resolveDetails().then((details) => {
+      if (cancelled) return;
+      update((current) => {
+        const f = current.films[0];
+        if (
+          current.grid ||
+          !f.needsDetails ||
+          f.id !== m.id ||
+          f.type !== m.type ||
+          f.title !== m.title
+        )
+          return current;
+        const next = {
+          ...f,
+          needsDetails: false,
+          id: details.id || f.id,
+          director:
+            f.director === m.director
+              ? details.director || f.director
+              : f.director,
+          runtime:
+            f.runtime === m.runtime ? details.runtime || f.runtime : f.runtime,
+          still: f.still || details.still,
+          poster: f.poster || details.poster,
+          stills: [...new Set([...f.stills, ...details.stills])],
+          posters: [...new Set([...f.posters, ...details.posters])],
+        };
+        return { ...current, films: [next, ...current.films.slice(1)] };
+      });
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [p.grid, m.needsDetails, m.id, m.type, m.title]);
+  async function moreArt() {
+    if (!canLoadArt || loadingArt) return;
+    setLoadingArt(true);
+    try {
+      const result = await loadGallery(m);
+      if (!result.id) throw Error("Film unavailable");
+      update((current) => {
+        const f = current.films[idx];
+        if (f.id !== m.id || f.type !== m.type || f.title !== m.title)
+          return current;
+        const films = [...current.films];
+        const merge = (a: string[], b: string[]) => [...new Set([...a, ...b])];
+        films[idx] = {
+          ...f,
+          id: result.id,
+          still: f.still || result.still || result.stills[0] || "",
+          posters: merge(f.posters, result.posters),
+          stills: merge(f.stills, result.stills),
+          logos: merge(f.logos, result.logos),
+          languages: result.languages,
+          galleryLoaded: true,
+        };
+        return { ...current, films };
+      });
+    } catch {
+      say("More artwork is temporarily unavailable. Try again shortly.");
+    } finally {
+      setLoadingArt(false);
+    }
+  }
   const layers: Partial<Record<Part, string>> = p.grid
     ? {
         grid: "Film grid",
@@ -475,18 +557,22 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     }
   }
   useEffect(() => {
-    Promise.all([get(key), get("styles:" + member.owner)])
+    let active = true;
+    Promise.all([openDraft(member.owner, id), get("styles:" + member.owner)])
       .then(([data, stored]) => {
+        if (!active) return;
         if (!data && id !== "default") {
           unavailable(true);
           return;
         }
         const savedStyles = stored ?? data?.styles;
         if (data?.project) {
-          update({
+          const initial = {
             ...data.project,
             style: restoreStyle(data.project.style, data.version),
-          });
+          };
+          if (data.revision || data.pending) restored.current = initial;
+          update(initial);
           if (data.project.grid || !data.project.films[0].still)
             choose("poster");
         }
@@ -499,27 +585,80 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
             ),
           );
       })
-      .catch(() => say("Local storage unavailable"))
-      .finally(() => init(true));
+      .catch(() => {
+        if (active) unavailable(true);
+      })
+      .finally(() => {
+        if (active) init(true);
+      });
+    return () => {
+      active = false;
+    };
   }, []);
   useEffect(() => {
     if (!ready || missing) return;
-    saveStatus(false);
-    const persist = () => {
-      Promise.all([
-        set(key, { version: 2, project: p, modified: Date.now() }),
-        set("styles:" + member.owner, presets),
-      ])
-        .then(() => saveStatus(true))
-        .catch(() => say("Draft could not be saved on this device."));
+    set("styles:" + member.owner, presets).catch(() =>
+      say("Unable to save presets."),
+    );
+  }, [presets, ready, missing, member.owner]);
+  useEffect(() => {
+    if (!ready || missing) return;
+    let active = true;
+    if (restored.current !== p) restored.current = null;
+    let local: Promise<void> | undefined;
+    saveStatus("Saving…");
+    function persist() {
+      return (local ??= (
+        restored.current === p
+          ? Promise.resolve()
+          : saveLocal(member.owner, id, true, {
+              version: 2,
+              project: p,
+              modified: Date.now(),
+            })
+      )
+        .then(() => {
+          if (active) saveStatus("Saved locally");
+        })
+        .catch(() => {
+          if (active) {
+            saveStatus("Save failed");
+            say("Draft could not be saved on this device.");
+          }
+          throw Error("Local save failed");
+        }));
+    }
+    const write = () => {
+      void persist().catch(() => {});
     };
-    const timer = setTimeout(persist, 220);
-    window.addEventListener("pagehide", persist);
+    const upload = async () => {
+      try {
+        await persist();
+      } catch {
+        return;
+      }
+      try {
+        await syncItem(member.owner, id, true);
+        if (active) saveStatus("Saved to cloud");
+      } catch (error) {
+        if (active) {
+          saveStatus("Saved locally");
+          say(syncWarning(error));
+        }
+      }
+    };
+    const timer = setTimeout(write, 220);
+    const cloud = setTimeout(upload, 1100);
+    window.addEventListener("pagehide", write);
+    window.addEventListener("online", upload);
     return () => {
+      active = false;
       clearTimeout(timer);
-      window.removeEventListener("pagehide", persist);
+      clearTimeout(cloud);
+      window.removeEventListener("pagehide", write);
+      window.removeEventListener("online", upload);
     };
-  }, [p, presets, ready]);
+  }, [p, ready, missing, id, member.owner]);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => say(""), 3000);
@@ -847,7 +986,7 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
     return (
       <Box className="boot">
         <Anchor href="/library">
-          Draft unavailable on this device. Return to library
+          Couldn’t open this draft. Return to library
         </Anchor>
       </Box>
     );
@@ -882,13 +1021,7 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
           <Box component="span">Projects</Box>
         </Button>
         <Box component="small" className="saved">
-          {saved ? (
-            <>
-              <Check /> Saved locally
-            </>
-          ) : (
-            "Saving…"
-          )}
+          {saved.startsWith("Saved") && <Check />} {saved}
         </Box>
         <Button
           className="icon"
@@ -1150,7 +1283,10 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
                     <Button
                       key={k}
                       aria-pressed={mode === k}
-                      onClick={() => choose(k)}
+                      onClick={() => {
+                        choose(k);
+                        void moreArt();
+                      }}
                     >
                       {media[k]}
                     </Button>
@@ -1163,7 +1299,12 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
                 </Button>
               )}
               {gallery(false)}
-              {!list.length && (
+              {canLoadArt && (
+                <Button className="all" disabled={loadingArt} onClick={moreArt}>
+                  {loadingArt ? "Loading artwork…" : "Load more artwork"}
+                </Button>
+              )}
+              {!list.length && !canLoadArt && (
                 <Text className="hint">
                   No {media[mode].toLowerCase()} available. Upload your own
                   image above.
@@ -1685,8 +1826,9 @@ export default function Studio({ member, id }: { member: Member; id: string }) {
             Reset project
           </Button>
           <Text className="hint">
-            One draft is saved in this browser, including uploaded images.
-            Letterboxd imports and film searches use online services.
+            Drafts are saved on this device and synced to your account,
+            including uploaded images and reviews. Letterboxd imports and film
+            searches use online services.
           </Text>
           <Text className="hint">
             Artwork from TMDB and Cinemeta. This product uses the TMDB API when

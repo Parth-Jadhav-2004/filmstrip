@@ -1,0 +1,115 @@
+import { get, set, update } from "idb-keyval";
+import { requestLibrary, LibraryError } from "./libraryClient";
+import type { Project } from "./model";
+import { draftKey, projectPrefix } from "./profile";
+
+export type CloudRecord = { id: string; name: string; modified: number };
+export type LocalItem = {
+  project: Project;
+  modified: number;
+  version?: number;
+  name?: string;
+  thumb?: string;
+  revision?: number;
+  pending?: string;
+  styles?: Record<string, Project["style"]>;
+};
+
+function keyFor(owner: string, id: string, draft: boolean) {
+  return (draft ? draftKey(owner) + ":" : projectPrefix(owner)) + id;
+}
+
+export async function openDraft(owner: string, id: string) {
+  const key = keyFor(owner, id, true);
+  const local = await get<LocalItem>(key);
+  if (local?.pending || (local && !local.revision)) return local;
+  try {
+    const { item, revision } = await requestLibrary({
+      action: "pull",
+      owner,
+      id,
+      draft: true,
+      withRevision: true,
+    });
+    const draft = { ...item, revision };
+    await set(key, draft);
+    return draft as LocalItem;
+  } catch (e) {
+    if (e instanceof LibraryError && e.status === 404) return undefined;
+    if (!local) throw e;
+    return local;
+  }
+}
+
+// Commit to this device first. A pending edit survives navigation or an offline session.
+export function saveLocal(
+  owner: string,
+  id: string,
+  draft: boolean,
+  item: LocalItem,
+) {
+  return update<LocalItem>(keyFor(owner, id, draft), (current) => ({
+    ...item,
+    revision: current?.revision,
+    pending: crypto.randomUUID(),
+  }));
+}
+
+export async function syncItem(owner: string, id: string, draft: boolean) {
+  const key = keyFor(owner, id, draft);
+  async function send() {
+    const current = await get<LocalItem>(key);
+    if (!current?.pending) return;
+    const { revision, pending, project, ...rest } = current;
+    const name = (
+      rest.name ||
+      (project.grid ? project.heading : project.films[0].title) ||
+      "Untitled"
+    ).slice(0, 80);
+    const item = { ...rest, id, project, name, edit: pending };
+    let next: number;
+    try {
+      const result = await requestLibrary({
+        action: "push",
+        owner,
+        id,
+        draft,
+        item,
+        modified: revision,
+      });
+      next = result.modified;
+    } catch (e) {
+      if (!(e instanceof LibraryError) || e.status !== 409) throw e;
+      // A successful save may have lost its response when the tab closed.
+      const remote = await requestLibrary({
+        action: "pull",
+        owner,
+        id,
+        draft,
+        withRevision: true,
+      });
+      if (remote.item.edit !== pending) throw e;
+      next = remote.revision;
+    }
+    await update<LocalItem | undefined>(key, (latest) => {
+      if (!latest || latest.revision !== revision) return latest;
+      return {
+        ...latest,
+        revision: next,
+        pending: latest.pending === pending ? undefined : latest.pending,
+      };
+    });
+  }
+  // Serialize uploads across editor tabs without delaying local keystrokes.
+  return navigator.locks ? navigator.locks.request(key, send) : send();
+}
+
+export function syncWarning(error: unknown) {
+  if (error instanceof LibraryError) {
+    if (error.status === 409 || error.status === 404)
+      return "The cloud copy changed. Your edits are on this device. Save a new copy in Projects.";
+    if (error.status === 413)
+      return "Saved locally. This project is too large to sync.";
+  }
+  return "Saved locally. Cloud sync will retry when you reconnect or reopen the library.";
+}

@@ -7,7 +7,8 @@
     "build": "next build",
     "start": "next start",
     "typecheck": "tsc --noEmit",
-    "test": "node tests/onboarding.mjs && node tests/fallback.mjs && node tests/workflows.mjs && node tests/mobile.mjs && node tests/artwork.mjs && node tests/editor.mjs && node tests/studio.mjs && node tests/monthApi.mjs && node tests/monthly.mjs && node tests/daily.mjs && node tests/postgres.mjs"
+    "test": "node tests/onboarding.mjs && node tests/returning.mjs && node tests/cloud.mjs && node tests/fallback.mjs && node tests/workflows.mjs && node tests/mobile.mjs && node tests/artwork.mjs && node tests/editor.mjs && node tests/studio.mjs && node tests/monthApi.mjs && node tests/monthly.mjs && node tests/daily.mjs && node tests/postgres.mjs",
+    "test:catalog": "node tests/catalog.mjs"
   },
   "keywords": [],
   "author": "",

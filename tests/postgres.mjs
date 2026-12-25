@@ -39,6 +39,12 @@ try {
     },
     release() {},
   };
+  await db.exec(
+    await readFile(
+      "migrations/20261225135910_private_admin_usage_counters.sql",
+      "utf8",
+    ),
+  );
   globalThis.filmstripTestDatabase = postgresStore(pool);
   const hooks = registerHooks({
     resolve(specifier, ctx, next) {
@@ -48,7 +54,7 @@ try {
         ctx.parentURL?.includes("/app/api/")
       )
         return {
-          url: "data:text/javascript,export const hosted=true,database=async()=>globalThis.filmstripTestDatabase",
+          url: "data:text/javascript,export const hosted=true,amplify=true,database=async()=>globalThis.filmstripTestDatabase",
           shortCircuit: true,
         };
       if (
@@ -61,6 +67,10 @@ try {
     },
   });
   const { POST, GET } = await import("../app/api/library/route.ts");
+  const { GET: admin } = await import("../app/api/admin/route.ts");
+  const { periods, track, recordSync } =
+    await import("../app/api/admin/usage.ts");
+  const { metric } = await import("../app/api/catalog/cache.ts");
   const { testArchive } = await import("./archive.mjs");
   hooks.deregister();
   authHooks.deregister();
@@ -81,6 +91,7 @@ try {
   }
   await call(undefined, 401);
   await call({ action: "register" }, 401);
+  await call({ action: "skipSetup" }, 401);
   // Reusing a legacy username cannot grant access to that user's projects.
   await db.exec(
     "INSERT INTO users VALUES ('sample','salt',decode('01','hex')); INSERT INTO studio_accounts(owner,step) VALUES ('sample',4); INSERT INTO diary_profiles VALUES ('sample',''); INSERT INTO projects VALUES ('sample','old','Legacy','{}',1)",
@@ -104,6 +115,16 @@ try {
     project: { films: [1, 2, 3, 4], style: {} },
   };
   await call({ action: "push", id: "one", item });
+  const draft = { action: "push", id: "one", draft: true, item };
+  const original = await call(draft);
+  assert.equal((await call()).drafts.length, 1);
+  assert.equal((await call()).projects.length, 1);
+  await call(draft, 409);
+  const edited = await call({ ...draft, modified: original.modified });
+  await call({ ...draft, modified: original.modified }, 409);
+  await call({ ...draft, action: "remove", modified: edited.modified });
+  await call({ ...draft, modified: edited.modified }, 409);
+  await call({ ...draft, owner: "another" }, 403);
   identity.signOut();
   await call({ action: "pull", id: "one" }, 401);
   identity.signIn("user_imported", "renamed", "filmstrip:sample");
@@ -120,6 +141,58 @@ try {
   await call({ action: "remove", ...record });
   assert.deepEqual((await call()).projects, []);
   await testArchive(globalThis.filmstripTestDatabase, call, identity);
+  identity.signIn("user_returning", "returning");
+  await call(profile);
+  await call({ action: "letterboxd", letterboxd: "filmfan" });
+  await call({ action: "skipSetup", owner: "sample" }, 403);
+  await call({ action: "skipSetup" });
+  const returning = await call();
+  assert.equal(returning.name, profile.display);
+  assert.equal(returning.letterboxd, "filmfan");
+  const request = new Request("https://filmstrip.test/api/admin");
+  delete process.env.FILMSTRIP_ADMIN_ID;
+  assert.equal((await admin(request)).status, 404);
+  process.env.FILMSTRIP_ADMIN_ID = "user_sample";
+  assert.equal((await admin(request)).status, 404);
+  identity.signOut();
+  assert.equal((await admin(request)).status, 404);
+  identity.signIn("user_sample");
+  const dates = periods(Date.parse("2027-01-01T00:01:00+05:30"));
+  assert.equal(dates.today, dates.month);
+  assert.equal(dates.week, Date.parse("2026-12-28T00:00:00+05:30"));
+  await track(async () => {
+    metric("request", "tmdb", "search");
+    metric("failure", "tmdb", "search", 429);
+    metric("fallback", "cinemeta", "search");
+    metric("request", "cinemeta", "search");
+    metric("hit", "tmdb", "details");
+  });
+  await recordSync(2);
+  const response = await admin(request);
+  assert.equal(response.headers.get("cache-control"), "private, no-store");
+  const { summary } = await response.json();
+  assert.equal(summary.week.requests, 1);
+  assert.equal(summary.today.throttled, 1);
+  assert.equal(summary.today.hit, 1);
+  assert.equal(summary.month.fallback, 1);
+  assert.equal(summary.sync.failed, 2);
+  assert(
+    summary.bytes > 0 &&
+      summary.active > 0 &&
+      summary.registered >= summary.active,
+  );
+  assert(!JSON.stringify(summary).includes("user_sample"));
+  const quick = await admin(new Request(request.url + "?live=1"));
+  assert.equal((await quick.json()).summary, undefined);
+  for (const role of ["authenticated", "anon"]) {
+    await db.exec("SET ROLE " + role);
+    for (const table of ["admin_usage", "admin_activity", "admin_sync"])
+      await assert.rejects(
+        db.query("SELECT * FROM " + table),
+        /permission denied/,
+      );
+    await db.exec("RESET ROLE");
+  }
   await db.exec("SET ROLE anon");
   await assert.rejects(
     db.query("SELECT * FROM diary_entries"),

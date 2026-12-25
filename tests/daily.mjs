@@ -2,9 +2,7 @@ import { authHooks, identity } from "./identity.mjs";
 import { profile, preferences } from "./session.mjs";
 import { NextRequest } from "next/server.js";
 import { registerHooks } from "node:module";
-import { readFile } from "node:fs/promises";
 import assert from "node:assert/strict";
-import { runInNewContext } from "node:vm";
 process.env.TURSO_DATABASE_URL = "file::memory:";
 for (const variable of [
   "AMPLIFY_BACKEND_URL",
@@ -54,12 +52,7 @@ await call(preferences);
 await call({ action: "preview" });
 await testArchive(db, call, identity);
 
-const template = await readFile("infra/diary-sync.yaml", "utf8");
-assert(template.includes("cron(0 0 * * ? *)"));
-const code = template.split("InlineCode: |")[1];
-const runner = {};
-let requests = 0,
-  feeds = 0;
+let feeds = 0;
 for (const [i, handle] of ["aa", "bb", "cc", "dd", "ee", "ff", "AA"].entries())
   await db.execute({
     sql: "INSERT INTO diary_profiles(owner,handle) VALUES (?,?)",
@@ -71,26 +64,32 @@ globalThis.fetch = async () => {
     "<rss><channel><item><link>log</link><letterboxd:watchedDate>2026-01-01</letterboxd:watchedDate><letterboxd:filmTitle>Example</letterboxd:filmTitle></item></channel></rss>",
   );
 };
-runInNewContext(code, {
-  exports: runner,
-  URL,
-  AbortSignal,
-  process: {
-    env: { ORIGIN: origin, SYNC_SECRET: process.env.DIARY_SYNC_SECRET },
-  },
-  fetch: (url, options) => {
-    requests++;
-    return daily(new Request(url, options));
-  },
+// Test the endpoint independently of the private scheduler.
+async function batch(after = "") {
+  const url = new URL("/api/diary/sync", origin);
+  url.searchParams.set("after", after);
+  const response = await daily(
+    new Request(url, {
+      method: "POST",
+      headers: { authorization: "Bearer " + process.env.DIARY_SYNC_SECRET },
+    }),
+  );
+  assert.equal(response.status, 200);
+  return response.json();
+}
+const first = await batch();
+assert.deepEqual(first, { processed: 4, failed: 0, next: "dd" });
+assert.deepEqual(await batch(first.next), {
+  processed: 2,
+  failed: 0,
+  next: null,
 });
-await runner.handler();
 assert.equal(feeds, 6);
-assert.equal(requests, 2);
 assert.equal(
   (await db.execute({ sql: "SELECT * FROM diary_entries", args: [] })).rows
     .length,
   7,
 );
-await runner.handler();
+assert.deepEqual(await batch(), { processed: 0, failed: 0, next: null });
 assert.equal(feeds, 6);
-console.log("SQLite archive and scheduled Lambda batch traversal passed");
+console.log("SQLite archive, diary sync pagination and repeat runs passed");

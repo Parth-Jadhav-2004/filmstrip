@@ -141,6 +141,7 @@ try {
   await click("Browse diary");
   await click("Use latest four");
   await page.getByRole("dialog").waitFor({ state: "hidden" });
+  assert.equal(details, 0, "A four-film grid can use existing diary posters");
   await page
     .getByRole("button", { name: /Latest film/i })
     .first()
@@ -152,7 +153,7 @@ try {
   console.log({ square, reset, preset, feeds, details });
   assert.deepEqual(
     { square, reset, preset, feeds, details },
-    { square: true, reset: true, preset: true, feeds: 1, details: 4 },
+    { square: true, reset: true, preset: true, feeds: 1, details: 1 },
   );
   await page.clock.setFixedTime(new Date(Date.now() + 60_000));
   await click("Browse diary");

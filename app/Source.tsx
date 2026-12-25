@@ -50,12 +50,17 @@ export function Source({
     [csv, csvSet] = useState(false),
     seq = useRef(0);
   const input = useRef<HTMLInputElement>(null);
+  const activeSearch = useRef<AbortController | null>(null);
+  const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
   const [limit, show] = useState(50);
   useEffect(() => {
     show(50);
   }, [period, results, sort]);
   useEffect(
     () => () => {
+      activeSearch.current?.abort();
       ++seq.current;
     },
     [],
@@ -73,6 +78,10 @@ export function Source({
     else input.current?.focus();
   }, [ownDiary, handle]);
   async function search(text: string, refresh = false) {
+    clearTimeout(searchTimer.current);
+    activeSearch.current?.abort();
+    const controller = new AbortController();
+    activeSearch.current = controller;
     const id = ++seq.current;
     setBusy(true);
     error("");
@@ -96,6 +105,7 @@ export function Source({
               ? "review?url=" + encodeURIComponent(raw)
               : (diary ? "diary?user=" : "catalog?q=") +
                   encodeURIComponent(name),
+            controller.signal,
           );
       if (id !== seq.current) return;
       if (!films.length)
@@ -110,8 +120,8 @@ export function Source({
   }
   useEffect(() => {
     if (diary || q.trim().length < 2) return;
-    const timer = setTimeout(() => search(q), 420);
-    return () => clearTimeout(timer);
+    searchTimer.current = setTimeout(() => search(q), 420);
+    return () => clearTimeout(searchTimer.current);
   }, [q, diary]);
   async function upload(file: File) {
     const id = ++seq.current;
@@ -156,7 +166,12 @@ export function Source({
     const request = ++seq.current;
     setLoading(true);
     const enriched = await Promise.all(
-      films.map((f) => (ownDiary ? ownDiary.details(f) : enrich(f, diary))),
+      films.map((f) => {
+        if (films.length === 4 && f.poster) return { ...f, needsDetails: true };
+        if (!diary && (f.poster || f.still))
+          return { ...f, needsDetails: true };
+        return ownDiary ? ownDiary.details(f) : enrich(f, diary);
+      }),
     );
     if (request === seq.current)
       pick(
@@ -225,6 +240,7 @@ export function Source({
                     : "Search films and TV…"
                 }
                 onChange={(e) => {
+                  activeSearch.current?.abort();
                   ++seq.current;
                   setQ(e.target.value);
                   setResults([]);

@@ -40,7 +40,15 @@ export async function testAccount(page) {
   await setupClerkTestingToken({ page });
   const name = "fs_test_" + randomUUID().replaceAll("-", "").slice(0, 22);
   temporary.add(name);
-  return { name, password: randomUUID() };
+  return {
+    name,
+    password: randomUUID(),
+    email: name + "+clerk_test@example.com",
+  };
+}
+export async function verifyCode(page) {
+  await page.getByLabel("Verification code").fill("424242");
+  await page.getByRole("button", { name: "Verify code", exact: true }).click();
 }
 export async function cleanup() {
   if (!temporary.size) return;
@@ -58,7 +66,10 @@ export async function cleanup() {
 }
 export async function enter(page, cred, signup = false) {
   await page.goto(base + (signup ? "/signup" : "/login"));
-  await page.getByLabel("Username", { exact: true }).fill(cred.name);
+  await page
+    .getByLabel(signup ? "Username" : "Username or email", { exact: true })
+    .fill(cred.name);
+  if (signup) await page.getByLabel("Recovery email").fill(cred.email);
   await page.getByLabel("Password", { exact: true }).fill(cred.password);
   await page
     .getByRole("button", {
@@ -66,6 +77,7 @@ export async function enter(page, cred, signup = false) {
       exact: true,
     })
     .click();
+  if (signup) await verifyCode(page);
   await page.waitForURL(signup ? "**/onboarding/profile" : "**/dashboard", {
     timeout: 20000,
   });

@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { Modal, UploadButton } from "./controls";
 
-import { enrich } from "./diary";
+import { loadGallery } from "./diary";
 import {
   adjacent,
   monthName,
@@ -145,15 +145,16 @@ export default function Monthly({
     setOptions([]);
     if (!editing) return;
     let ignore = false;
-    enrich(editing, true).then((f) => {
-      if (!ignore)
-        setOptions(
-          [...new Set([f.poster, ...(f.posters || [])].filter(Boolean))].slice(
-            0,
-            24,
-          ),
-        );
-    });
+    loadGallery(editing)
+      .catch(() => editing)
+      .then((f) => {
+        if (!ignore)
+          setOptions(
+            [
+              ...new Set([f.poster, ...(f.posters || [])].filter(Boolean)),
+            ].slice(0, 24),
+          );
+      });
     return () => {
       ignore = true;
     };

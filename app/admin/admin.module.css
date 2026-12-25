@@ -1,0 +1,279 @@
+.shell {
+  max-width: 1340px;
+  margin: auto;
+  padding: 0 clamp(18px, 5vw, 80px) 48px;
+  font-variant-numeric: tabular-nums;
+  color: #fafafa;
+}
+.shell header,
+.heading,
+.title,
+.volume div,
+.shell dl div,
+.shell h3 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+}
+.shell header {
+  height: 78px;
+  border-bottom: 1px solid #292929;
+}
+.shell header a:last-child,
+.tools,
+.tabs,
+.current,
+.shell h2 {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+.shell header a:last-child {
+  color: #ccc;
+  font-weight: 550;
+}
+.shell header a:hover {
+  color: #ffc857;
+}
+.heading {
+  margin: 39px 0 22px;
+  flex-wrap: wrap;
+}
+.shell h1 {
+  font: 700 clamp(42px, 5vw, 72px)/1 var(--display);
+  text-transform: uppercase;
+  letter-spacing: -0.025em;
+}
+.shell h2 {
+  font-size: 21px;
+  margin: 0;
+}
+.shell h2 svg,
+.shell strong,
+.current b {
+  color: #ffc857;
+}
+.shell h3 {
+  font-size: 16px;
+}
+.shell button {
+  padding: 8px 13px;
+  background: #151515;
+  color: #f7f7f7;
+  border: 1px solid #333;
+  min-height: 40px;
+}
+.shell button:hover {
+  border-color: #777;
+}
+.tools button:first-child svg {
+  color: #ffc857;
+  fill: currentColor;
+  width: 13px;
+}
+.tools button:last-child {
+  padding: 10px;
+}
+.deck {
+  display: grid;
+  grid-template-columns: 1.85fr 1fr;
+  border-block: 1px solid #333;
+  background: #101010;
+}
+.traffic,
+.volume {
+  padding: 28px 30px;
+}
+.traffic {
+  border-right: 1px solid #333;
+  min-width: 0;
+}
+.current {
+  color: #b9b9b9;
+  margin: 18px 0 32px;
+  align-items: baseline;
+}
+.current b,
+.volume b {
+  font: 700 46px/1 var(--display);
+}
+.current time {
+  margin-left: auto;
+  font-size: 13px;
+}
+.title span,
+.shell small,
+.axis,
+.shell footer {
+  color: #aaa;
+  font-size: 13px;
+}
+.plot {
+  position: relative;
+  display: flex;
+  height: 128px;
+  background: repeating-linear-gradient(
+    to top,
+    #282828 0 1px,
+    transparent 1px 25%
+  );
+}
+.plot span {
+  position: absolute;
+  width: 100%;
+  border-bottom: 1px dashed #8e763e;
+  color: #ebc979;
+  font-size: 12px;
+  text-align: right;
+  padding-bottom: 4px;
+}
+.plot div {
+  flex: 1;
+  display: flex;
+  align-items: flex-end;
+  padding-inline: 1px;
+}
+.plot i {
+  display: block;
+  width: 100%;
+  min-height: 3px;
+  background: #ffc857;
+}
+.plot i[data-over="true"] {
+  background: #ff8178;
+}
+.plot div[data-current="true"] {
+  background: #ffc8571f;
+}
+.plot div[data-current="true"] i {
+  background: white;
+}
+.axis {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 9px;
+}
+.volume {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.volume h2 {
+  margin-bottom: 6px;
+}
+.volume div {
+  flex: 1;
+  border-bottom: 1px solid #303030;
+  color: #ccc;
+}
+.volume b {
+  font-size: 35px;
+  color: #fff;
+}
+.volume small {
+  margin-top: 7px;
+}
+.tabs {
+  gap: 2px;
+  background: #151515;
+  padding: 4px;
+  border-radius: 9px;
+}
+.tabs button {
+  border: none;
+  min-height: 32px;
+  color: #bbb;
+}
+.tabs button[aria-pressed="true"] {
+  background: #ffc857;
+  color: #080808;
+}
+.stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  column-gap: 6%;
+  row-gap: 28px;
+  border-block-start: 1px solid #303030;
+  padding: 26px 0 32px;
+}
+.shell dl {
+  margin: 14px 0 0;
+}
+.shell dl div {
+  padding: 7px 0;
+  align-items: baseline;
+}
+.shell dt {
+  color: #aaa;
+}
+.shell dd {
+  font-weight: 600;
+  text-align: right;
+  margin: 0;
+}
+.shell footer {
+  border-top: 1px solid #303030;
+  padding: 22px 0;
+}
+@media (max-width: 920px) {
+  .stats {
+    column-gap: 3%;
+  }
+  .traffic,
+  .volume {
+    padding: 22px 18px;
+  }
+}
+@media (max-width: 760px) {
+  .deck,
+  .stats {
+    grid-template-columns: 1fr;
+  }
+  .traffic {
+    border-right: none;
+    border-bottom: 1px solid #333;
+  }
+  .volume div {
+    padding: 5px 0;
+  }
+  .stats {
+    padding: 22px 0;
+  }
+  .shell dl {
+    margin-top: 8px;
+  }
+  .heading {
+    margin: 28px 0 18px;
+  }
+  .tabs {
+    width: 100%;
+  }
+  .tabs button {
+    flex: 1;
+    padding: 8px 5px;
+  }
+  .shell header {
+    height: 64px;
+  }
+  .shell header a:last-child {
+    font-size: 13px;
+  }
+  .current {
+    gap: 6px;
+    font-size: 13px;
+  }
+  .current time {
+    font-size: 12px;
+  }
+  .current b {
+    font-size: 37px;
+  }
+  .plot {
+    height: 104px;
+  }
+  .shell header :global(.wordmark) {
+    font-size: 21px;
+    gap: 6px;
+  }
+}

@@ -18,6 +18,8 @@ export type Film = {
   review: string;
   user: string;
   languages?: Record<string, string>;
+  needsDetails?: boolean;
+  galleryLoaded?: boolean;
   views?: number;
   link?: string;
 };

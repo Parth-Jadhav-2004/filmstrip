@@ -31,7 +31,15 @@ try {
     );
     assert.equal(await form.getAttribute("method"), "post");
   }
-  for (const path of ["forgot-password", "verify-email", "reset-password"]) {
+  for (const path of ["forgot-password", "forgot-username"]) {
+    await page.goto(base + "/" + path);
+    assert(await page.locator('.authForm button[type="submit"]').isDisabled());
+    assert.equal(
+      await page.locator(".authForm").getAttribute("method"),
+      "post",
+    );
+  }
+  for (const path of ["verify-email", "reset-password"]) {
     await page.goto(base + "/" + path + "?token=obsolete");
     assert.equal(page.url(), base + "/login");
   }

@@ -1,3 +1,5 @@
+import { cached, metric, ProviderError } from "./cache";
+import { track } from "../admin/usage";
 import { get } from "node:https";
 import { blank, demo, type Film } from "../../model";
 type Entry = {
@@ -28,7 +30,10 @@ async function read(url: string, auth = false) {
     );
     if (response.statusCode !== 200) {
       response.resume();
-      throw Error("Catalog unavailable");
+      throw new ProviderError(
+        response.statusCode || 0,
+        response.headers["retry-after"] || null,
+      );
     }
     let body = "";
     response.setEncoding("utf8");
@@ -38,9 +43,9 @@ async function read(url: string, auth = false) {
   const r = await fetch(url, {
     headers: auth ? { Authorization: "Bearer " + token } : {},
     signal: AbortSignal.timeout(7000),
-    next: { revalidate: 3600 },
+    cache: "no-store",
   });
-  if (!r.ok) throw Error("Catalog unavailable");
+  if (!r.ok) throw new ProviderError(r.status, r.headers.get("retry-after"));
   return r.json();
 }
 function local(f: Film) {
@@ -90,7 +95,10 @@ type RecordTM = {
   credits?: { crew: { name: string; job: string }[] };
   images?: { posters: Media[]; backdrops: Media[]; logos: Media[] };
 };
-function convert(m: RecordTM) {
+function artwork(
+  m: Pick<RecordTM, "images"> &
+    Partial<Pick<RecordTM, "poster_path" | "backdrop_path">>,
+) {
   const images = (size: string, items: Media[] = [], primary?: string) =>
     Array.from(
       new Set(
@@ -113,6 +121,10 @@ function convert(m: RecordTM) {
       languages["https://image.tmdb.org/t/p/" + size + item.file_path] =
         item.iso_639_1 || "textless";
   }
+  return { posters, stills, logos, languages };
+}
+function convert(m: RecordTM) {
+  const { posters, stills, logos, languages } = artwork(m);
   return local({
     ...blank,
     languages,
@@ -133,76 +145,118 @@ function convert(m: RecordTM) {
     logos,
   });
 }
+
+async function searchCinemeta(q: string) {
+  const groups = await Promise.allSettled(
+    ["movie", "series"].map((kind) =>
+      cached(
+        "cinemeta",
+        "search",
+        kind + ":" + q,
+        async (): Promise<Film[]> => {
+          const result = await read(
+            host + "catalog/" + kind + "/top/search=" + q + ".json",
+          );
+          return result.metas.slice(0, 32).map(cine);
+        },
+      ),
+    ),
+  );
+  if (groups.every((x) => x.status === "rejected"))
+    throw Error("Catalog unavailable");
+  const priority = (f: Film) =>
+    Number(f.title.toLowerCase() === decodeURIComponent(q).toLowerCase());
+  return groups
+    .flatMap((x) => (x.status === "fulfilled" ? x.value : []))
+    .sort((a, b) => priority(b) - priority(a))
+    .slice(0, 32);
+}
+
 export async function GET(req: Request) {
+  return track(() => catalog(req));
+}
+async function catalog(req: Request) {
   const params = new URL(req.url).searchParams,
-    q = encodeURIComponent(params.get("q")?.trim().slice(0, 110) || ""),
+    q = encodeURIComponent(
+      (params.get("q") || "")
+        .trim()
+        .replace(/\s+/g, " ")
+        .toLowerCase()
+        .slice(0, 110)
+        .replace(/[\uD800-\uDFFF]/gu, "�"),
+    ),
     id = params.get("id") || "",
-    type = params.get("type") === "tv" ? "tv" : "movie";
+    type = params.get("type") === "tv" ? "tv" : "movie",
+    gallery = params.get("gallery") === "1";
   if (!q && !id) return Response.json([]);
-  if (!q && /^\d+$/.test(id) && !token && !apiKey)
-    return Response.json(
-      { error: "Search by title instead." },
-      { status: 404 },
-    );
+  if (id && !/^(tt)?\d{1,14}$/.test(id))
+    return Response.json({ error: "Invalid film ID." }, { status: 400 });
   try {
-    if ((token || apiKey) && !id.startsWith("tt")) {
-      if (/^\d+$/.test(id)) {
-        // The appended gallery is locale-filtered. The standalone endpoint includes other languages.
+    if (id.startsWith("tt")) {
+      return Response.json(
+        await cached("cinemeta", "details", type + ":" + id, async () =>
+          cine(
+            (
+              await read(
+                host +
+                  "meta/" +
+                  (type === "movie" ? "movie" : "series") +
+                  "/" +
+                  id +
+                  ".json",
+              )
+            ).meta,
+          ),
+        ),
+      );
+    }
+    if (token || apiKey) {
+      if (id) {
         const path = tmdb + type + "/" + id;
-        const [details, images] = await Promise.all([
-          read(path + "?append_to_response=credits", true),
-          read(path + "/images", true).catch(() => undefined),
-        ]);
+        const key = type + ":" + id;
+        if (gallery) {
+          // Keep the unfiltered multilingual gallery separate from credits.
+          return Response.json(
+            await cached("tmdb", "images", key, async () => {
+              const images = await read(path + "/images", true);
+              return artwork({ images });
+            }),
+          );
+        }
         return Response.json(
-          convert({
-            ...details,
-            images,
-            media_type: type,
+          await cached("tmdb", "details", key, async () => {
+            const details = await read(
+              path + "?append_to_response=credits",
+              true,
+            );
+            return convert({ ...details, media_type: type });
           }),
         );
       }
-      const data = await read(tmdb + "search/multi?query=" + q, true);
-      return Response.json(
-        data.results
-          .filter((m: RecordTM) => ["movie", "tv"].includes(m.media_type))
-          .map(convert),
-      );
+      try {
+        return Response.json(
+          await cached("tmdb", "search", q, async () => {
+            const data = await read(tmdb + "search/multi?query=" + q, true);
+            return data.results
+              .filter((m: RecordTM) => ["movie", "tv"].includes(m.media_type))
+              .map(convert);
+          }),
+        );
+      } catch {
+        metric("fallback", "cinemeta", "search");
+      }
     }
-    if (/^tt\d+$/.test(id))
+    // Never interpret a numeric TMDB identifier as an IMDb identifier.
+    if (id)
       return Response.json(
-        cine(
-          (
-            await read(
-              host +
-                "meta/" +
-                (type === "movie" ? "movie" : "series") +
-                "/" +
-                id +
-                ".json",
-            )
-          ).meta,
-        ),
+        { error: "Search by title instead." },
+        { status: 404 },
       );
-    const groups = await Promise.allSettled(
-      ["movie", "series"].map((k) =>
-        read(host + "catalog/" + k + "/top/search=" + q + ".json"),
-      ),
-    );
-    if (groups.every((x) => x.status === "rejected")) throw Error();
-    const results: Film[] = groups.flatMap((x) =>
-      x.status === "fulfilled" && Array.isArray(x.value?.metas)
-        ? x.value.metas.map(cine)
-        : [],
-    );
-    const priority = (f: Film) =>
-      Number(f.title.toLowerCase() === decodeURIComponent(q).toLowerCase());
-    return Response.json(
-      results.sort((a, b) => priority(b) - priority(a)).slice(0, 32),
-    );
+    return Response.json(await searchCinemeta(q));
   } catch {
     return Response.json(
       { error: "Catalog unavailable. Try again or use your own artwork." },
-      { status: 502 },
+      { status: 503 },
     );
   }
 }

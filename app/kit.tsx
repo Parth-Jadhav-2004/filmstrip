@@ -14,8 +14,8 @@ import {
 } from "lucide-react";
 import { useClerk } from "@clerk/nextjs";
 import { useState } from "react";
-import { draftKey, type Member } from "./profile";
-import { set } from "idb-keyval";
+import type { Member } from "./profile";
+import { saveLocal } from "./cloud";
 import type { Project } from "./model";
 export function Brand() {
   return (
@@ -136,7 +136,7 @@ export function useTask() {
 }
 export async function saveDraft(m: Member, project: Project) {
   const id = crypto.randomUUID();
-  await set(draftKey(m.owner) + ":" + id, {
+  await saveLocal(m.owner, id, true, {
     project,
     version: 2,
     modified: Date.now(),

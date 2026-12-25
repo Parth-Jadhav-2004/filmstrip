@@ -1,5 +1,5 @@
 import { chromium } from "playwright-core";
-import { cleanup, testAccount, base, call } from "./session.mjs";
+import { cleanup, testAccount, base, call, verifyCode } from "./session.mjs";
 import { randomUUID } from "node:crypto";
 import assert from "node:assert/strict";
 const browser = await chromium.launch({
@@ -12,7 +12,7 @@ try {
   page.on("pageerror", (e) => errors.push(e.message));
   const click = (name) =>
     page.getByRole("button", { name, exact: true }).click();
-  const { name, password } = await testAccount(page);
+  const { name, password, email } = await testAccount(page);
   async function layout(label) {
     await page.evaluate(() => document.fonts.ready);
     for (const width of [1440, 1024, 768, 430, 390, 375, 320]) {
@@ -38,19 +38,25 @@ try {
   await page.waitForURL("**/signup");
   await page.getByLabel("Password", { exact: true }).waitFor();
   await layout("signup");
-  async function checkCredentialsForm() {
+  async function checkCredentialsForm(signup = false) {
     assert.deepEqual(
       await page
         .locator(".authForm input")
         .evaluateAll((inputs) => inputs.map((input) => input.name)),
-      ["name", "password"],
+      signup ? ["name", "email", "password"] : ["name", "password"],
     );
-    assert.equal(await page.locator('a[href="/forgot-password"]').count(), 0);
+    for (const field of ["password", "username"])
+      assert.equal(
+        await page.locator('a[href="/forgot-' + field + '"]').count(),
+        signup ? 0 : 1,
+      );
   }
-  await checkCredentialsForm();
+  await checkCredentialsForm(true);
   await page.getByLabel("Username").fill(name);
+  await page.getByLabel("Recovery email").fill(email);
   await page.getByLabel("Password", { exact: true }).fill(password);
   await click("Create account");
+  await verifyCode(page);
   await page.waitForURL("**/onboarding/profile");
   await call(page, { action: "preview" }, 403);
   await page.getByLabel("Display name").fill("Dakota");

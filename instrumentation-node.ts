@@ -1,4 +1,4 @@
-// Long-running local Next.js servers only. Amplify's cloud schedule runs independently.
+// Long-running local Next.js servers only. GitHub Actions runs the hosted schedule.
 export async function startDailySync() {
   if (
     process.env.AMPLIFY_BACKEND_BRANCH_ARN ||

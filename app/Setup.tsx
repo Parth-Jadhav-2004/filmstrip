@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
-import { UserButton, useUser } from "@clerk/nextjs";
+import { UserButton, useClerk, useUser } from "@clerk/nextjs";
 import dynamic from "next/dynamic";
 import type Konva from "konva";
 import { Button } from "./ui/button";
@@ -21,7 +21,7 @@ import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
 import { type Member, steps, compose, looks } from "./profile";
 import { type Project, type Film, art, demo, sizes } from "./model";
 import { enrich, getDiary } from "./diary";
-import { requestLibrary } from "./Library";
+import { requestLibrary } from "./libraryClient";
 import { Source } from "./Source";
 const Poster = dynamic(() => import("./Poster"), { ssr: false });
 const headings = [
@@ -94,8 +94,17 @@ async function avatar(file: File) {
   bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.84);
 }
-export function Setup({ member, index }: { member: Member; index: number }) {
+export function Setup({
+  member,
+  index,
+  admin,
+}: {
+  member: Member;
+  index: number;
+  admin?: boolean;
+}) {
   const { user } = useUser();
+  const { openUserProfile } = useClerk();
   const { confirm, prompt } = useConfirmation();
   const settings = index === -1;
   const [m, set] = useState(member),
@@ -376,6 +385,27 @@ export function Setup({ member, index }: { member: Member; index: number }) {
             </div>
           ) : (
             <p>{notes[index]}</p>
+          )}
+          {settings && user && (
+            <>
+              <p>
+                {user.primaryEmailAddress?.verification.status === "verified"
+                  ? "Recovery email · " + user.primaryEmailAddress.emailAddress
+                  : "Add and verify an email address to recover your username or password."}
+              </p>
+              <Button variant="outline" onClick={() => openUserProfile()}>
+                {user.primaryEmailAddress
+                  ? "Manage recovery email"
+                  : "Add recovery email"}
+              </Button>
+            </>
+          )}
+          {settings && admin && (
+            <p>
+              <a href="/admin" style={{ color: "var(--accent)" }}>
+                Admin dashboard
+              </a>
+            </p>
           )}
           {settings && <SignOut />}
           {index === 3 && (

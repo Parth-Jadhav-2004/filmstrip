@@ -4,6 +4,13 @@ import dynamic from "next/dynamic";
 import type Konva from "konva";
 import { entries, set, del, get } from "idb-keyval";
 import { Library } from "./Library";
+import {
+  syncItem,
+  syncWarning,
+  type CloudRecord,
+  type LocalItem,
+} from "./cloud";
+import { requestLibrary } from "./libraryClient";
 import { Bar, launch, useConfirmation, useTask } from "./kit";
 import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
@@ -35,15 +42,22 @@ import { Source } from "./Source";
 
 const Monthly = dynamic(() => import("./Monthly"), { ssr: false });
 const Poster = dynamic(() => import("./Poster"), { ssr: false });
-type Item = {
-  id: string;
-  name?: string;
-  project: Project;
-  thumb?: string;
-  modified: number;
-  styles?: Record<string, Style>;
-  version?: number;
-};
+type Item = LocalItem & { id: string };
+type Tile = Omit<Item, "project"> & { project?: Project };
+function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
+  const tiles = new Map<string, Tile>(
+    cloud.map((row) => [row.id, { ...row, revision: row.modified }]),
+  );
+  for (const item of local) {
+    if (
+      !item.revision ||
+      item.pending ||
+      tiles.get(item.id)?.revision === item.revision
+    )
+      tiles.set(item.id, item);
+  }
+  return [...tiles.values()].sort((a, b) => b.modified - a.modified);
+}
 function Templates({
   member: m,
   all,
@@ -119,8 +133,8 @@ export default function Home({
 }) {
   const [recent, update] = useState<Film[] | null>(m.handle ? null : []);
   const [feedError, warn] = useState(false);
-  const [items, store] = useState<Item[]>([]),
-    [saved, list] = useState<Item[]>([]),
+  const [items, store] = useState<Tile[]>([]),
+    [saved, list] = useState<Tile[]>([]),
     [legacy, old] = useState<[string, Item][]>([]);
   const [mode, open] = useState<"grid" | "single" | "import" | null>(null);
   const [template, select] = useState<Style["template"]>(looks[m.look]);
@@ -132,7 +146,7 @@ export default function Home({
   const dash = path === "dashboard",
     library = path === "library";
   async function refresh() {
-    const data = await entries<string, Item>();
+    let data = await entries<string, Item>();
     const drafts = draftKey(m.owner) + ":";
     const filtered = (prefix: string) =>
       data
@@ -142,8 +156,9 @@ export default function Home({
         )
         .map(([k, v]) => ({ ...v, id: k.slice(prefix.length) }))
         .sort((a, b) => b.modified - a.modified);
+    const copies = projectPrefix(m.owner);
     store(filtered(drafts));
-    list(filtered(projectPrefix(m.owner)));
+    list(filtered(copies));
     setLoading(false);
     old(
       data.filter(
@@ -153,6 +168,27 @@ export default function Home({
           v?.project,
       ),
     );
+    // Retry pending writes left by a closed editor or a disconnected device.
+    let retried = false;
+    for (const prefix of [drafts, copies]) {
+      for (const item of filtered(prefix)) {
+        if (!item.pending) continue;
+        retried = true;
+        try {
+          await syncItem(m.owner, item.id, prefix === drafts);
+        } catch (e) {
+          fail(syncWarning(e));
+        }
+      }
+    }
+    try {
+      const cloud = await requestLibrary({ action: "list", owner: m.owner });
+      if (retried) data = await entries<string, Item>();
+      store(mergeCloud(filtered(drafts), cloud.drafts));
+      list(mergeCloud(filtered(copies), cloud.projects));
+    } catch {
+      fail("Cloud library unavailable. Showing projects on this device.");
+    }
   }
   useEffect(() => {
     if (dash || library)
@@ -254,7 +290,7 @@ export default function Home({
       ))}
     </section>
   );
-  function shelf(records: Item[], copies = false) {
+  function shelf(records: Tile[], copies = false) {
     if (!records.length) return null;
     return (
       <section className="shelf">
@@ -271,10 +307,10 @@ export default function Home({
             const { project: p, id } = item;
             const name =
               item.name ||
-              (p.grid ? p.heading : p.films[0].title) ||
+              (p?.grid ? p.heading : p?.films[0].title) ||
               "Untitled";
             const src =
-              item.thumb || art(p.films[0].still || p.films[0].poster);
+              item.thumb || (p && art(p.films[0].still || p.films[0].poster));
             return (
               <div className="work" key={id}>
                 <Button
@@ -283,11 +319,26 @@ export default function Home({
                   size="bare"
                   onClick={() =>
                     copies
-                      ? run(() => launch(m, p))
+                      ? run(async () => {
+                          const project =
+                            p ??
+                            (
+                              await requestLibrary({
+                                action: "pull",
+                                owner: m.owner,
+                                id,
+                              })
+                            ).project;
+                          await launch(m, project);
+                        })
                       : location.assign("/editor/" + id)
                   }
                 >
-                  {src ? <img alt="" src={src} /> : <Skeleton />}
+                  {src ? (
+                    <img alt="" src={src} />
+                  ) : (
+                    <FolderOpen aria-label="Cloud project" />
+                  )}
                   <span>{name}</span>
                 </Button>
                 {library && !copies && (
@@ -300,9 +351,20 @@ export default function Home({
                         if (
                           await confirm(
                             "Delete this draft?",
-                            name + " will be removed from this device.",
+                            name +
+                              (item.revision
+                                ? " will be removed from your account and this device."
+                                : " will be removed from this device."),
                           )
                         ) {
+                          if (item.revision)
+                            await requestLibrary({
+                              action: "remove",
+                              owner: m.owner,
+                              draft: true,
+                              id,
+                              modified: item.revision,
+                            });
                           await del(draftKey(m.owner) + ":" + id);
                           await refresh();
                         }
@@ -436,10 +498,7 @@ export default function Home({
         {library && !loading && !items.length && !saved.length && (
           <div className="empty">
             <h2>Your next design starts here.</h2>
-            <p>
-              Drafts are saved on this device as you edit. Manage projects to
-              access server copies.
-            </p>
+            <p>Drafts and saved copies sync to your account as you work.</p>
             <Button asChild>
               <a href="/create">Create a design</a>
             </Button>

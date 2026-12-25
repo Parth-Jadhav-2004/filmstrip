@@ -428,9 +428,14 @@ input[type="color"] {
 .shelf .row a {
   color: var(--accent);
 }
-.authForm .field > a {
-  align-self: flex-end;
-  font-size: 13px;
+.recoveryLinks {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 10px;
+}
+.settings .intro p {
+  overflow-wrap: anywhere;
 }
 .password {
   position: relative;

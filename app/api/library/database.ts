@@ -80,6 +80,12 @@ export async function connect() {
       "CREATE TABLE IF NOT EXISTS diary_sync (owner TEXT PRIMARY KEY, handle TEXT NOT NULL, completed INTEGER NOT NULL)",
       "CREATE TABLE IF NOT EXISTS clerk_identities(user_id TEXT PRIMARY KEY, owner TEXT NOT NULL UNIQUE REFERENCES users(name) ON DELETE CASCADE)",
       "CREATE TABLE IF NOT EXISTS projects (owner TEXT,id TEXT,name TEXT,body TEXT,modified INTEGER,PRIMARY KEY(owner,id))",
+      "CREATE TABLE IF NOT EXISTS catalog_cache (cache_key TEXT PRIMARY KEY, payload TEXT, expires INTEGER NOT NULL DEFAULT 0, lease_until INTEGER NOT NULL DEFAULT 0, owner TEXT)",
+      "CREATE INDEX IF NOT EXISTS catalog_expiry ON catalog_cache(expires)",
+      "CREATE TABLE IF NOT EXISTS catalog_pacing (provider TEXT PRIMARY KEY, next_slot INTEGER NOT NULL, blocked_until INTEGER NOT NULL DEFAULT 0)",
+      "CREATE TABLE IF NOT EXISTS admin_usage (bucket INTEGER NOT NULL,metric TEXT NOT NULL,total INTEGER NOT NULL,PRIMARY KEY(bucket,metric))",
+      "CREATE TABLE IF NOT EXISTS admin_activity (owner TEXT PRIMARY KEY REFERENCES users(name) ON DELETE CASCADE,last_day INTEGER NOT NULL)",
+      "CREATE TABLE IF NOT EXISTS admin_sync (id INTEGER PRIMARY KEY CHECK(id=1),checked INTEGER NOT NULL,failed INTEGER NOT NULL)",
     ],
     "write",
   );

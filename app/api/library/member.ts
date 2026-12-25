@@ -1,18 +1,24 @@
 import { auth, currentUser } from "@clerk/nextjs/server";
 import { database, type Database } from "./database";
 import { defaults, type Member } from "../../profile";
+import { recordActivity, today } from "../admin/usage";
 
 async function lookup(db: Database, userId: string): Promise<Member | null> {
   const row = (
     await db.execute({
-      sql: `SELECT a.owner,a.step,a.settings,d.handle FROM clerk_identities c
+      sql: `SELECT a.owner,a.step,a.settings,d.handle,v.last_day FROM clerk_identities c
         JOIN studio_accounts a ON a.owner=c.owner
+        LEFT JOIN admin_activity v ON v.owner=c.owner
         LEFT JOIN diary_profiles d ON d.owner=a.owner WHERE c.user_id=?`,
       args: [userId],
     })
   ).rows[0];
   if (!row) return null;
   const owner = String(row.owner);
+  if (Number(row.last_day || 0) < today(Date.now()))
+    await recordActivity(owner).catch(() =>
+      console.warn("Activity counter unavailable"),
+    );
   return {
     ...defaults(owner),
     ...JSON.parse(String(row.settings)),

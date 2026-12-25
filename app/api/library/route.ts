@@ -31,6 +31,19 @@ async function handle(req: NextRequest) {
   const db = await database();
   const now = Date.now();
   const { owner, step } = profile;
+  // A tab may still be editing after the browser switched accounts.
+  if (data?.owner !== undefined && data.owner !== owner)
+    return fail("Account changed. Reload before saving.", 403);
+  // A returning sign-in accepts the remaining defaults. Keep any profile,
+  // diary and preferences already saved during the original signup.
+  if (action === "skipSetup") {
+    if (step < steps.length)
+      await db.execute({
+        sql: "UPDATE studio_accounts SET step=? WHERE owner=? AND step<?",
+        args: [steps.length, owner, steps.length],
+      });
+    return NextResponse.json({});
+  }
   const index = steps.indexOf(action);
   if (index >= 0 || action === "settings") {
     if (index > step || (action === "settings" && step < steps.length))
@@ -90,17 +103,24 @@ async function handle(req: NextRequest) {
     });
   }
   if (action === "list") {
-    const projects = (
+    const records = (
       await db.execute({
         sql: "SELECT id,name,modified FROM projects WHERE owner=? ORDER BY modified DESC",
         args: [owner],
       })
-    ).rows;
+    ).rows.map((row) => ({
+      id: String(row.id),
+      name: String(row.name),
+      modified: Number(row.modified),
+    }));
     return NextResponse.json(
       {
         name: profile.display,
         letterboxd: profile.handle,
-        projects,
+        projects: records.filter((item) => !item.id.startsWith("draft:")),
+        drafts: records
+          .filter((item) => item.id.startsWith("draft:"))
+          .map((item) => ({ ...item, id: item.id.slice(6) })),
         hosted,
       },
       { headers: { "Cache-Control": "private, no-store" } },
@@ -110,21 +130,24 @@ async function handle(req: NextRequest) {
   const id = data.id;
   if (typeof id !== "string" || !/^[a-z0-9-]{1,64}$/i.test(id))
     return fail("Invalid project.");
+  const storageId = data.draft === true ? "draft:" + id : id;
   if (action === "pull") {
     const row = (
       await db.execute({
-        sql: "SELECT body FROM projects WHERE owner=? AND id=?",
-        args: [owner, id],
+        sql: "SELECT body,modified FROM projects WHERE owner=? AND id=?",
+        args: [owner, storageId],
       })
     ).rows[0];
-    return row
-      ? NextResponse.json(JSON.parse(String(row.body)))
-      : fail("Project missing.", 404);
+    if (!row) return fail("Project missing.", 404);
+    const item = JSON.parse(String(row.body));
+    return NextResponse.json(
+      data.withRevision ? { item, revision: Number(row.modified) } : item,
+    );
   }
   if (action === "remove") {
     const res = await db.execute({
       sql: "DELETE FROM projects WHERE owner=? AND id=? AND modified=?",
-      args: [owner, id, data.modified],
+      args: [owner, storageId, data.modified],
     });
     return res.rowsAffected
       ? NextResponse.json({})
@@ -141,12 +164,24 @@ async function handle(req: NextRequest) {
     const body = JSON.stringify(data.item);
     if (Buffer.byteLength(body) > 8_000_000)
       return fail("Project exceeds the 8 MB sync limit.", 413);
-    const res = await db.execute({
-      sql: "INSERT INTO projects VALUES (?,?,?,?,?) ON CONFLICT(owner,id) DO UPDATE SET name=excluded.name,body=excluded.body,modified=excluded.modified WHERE projects.modified=?",
-      args: [owner, id, data.item.name, body, now, data.modified || 0],
-    });
+    // A stale browser must never recreate a deleted copy or overwrite a newer edit.
+    const previous = Number(data.modified ?? 0);
+    if (!Number.isSafeInteger(previous) || previous < 0)
+      return fail("Invalid project version.");
+    const modified = Math.max(now, previous + 1);
+    const res = await db.execute(
+      previous
+        ? {
+            sql: "UPDATE projects SET name=?,body=?,modified=? WHERE owner=? AND id=? AND modified=?",
+            args: [data.item.name, body, modified, owner, storageId, previous],
+          }
+        : {
+            sql: "INSERT INTO projects VALUES (?,?,?,?,?) ON CONFLICT(owner,id) DO NOTHING",
+            args: [owner, storageId, data.item.name, body, modified],
+          },
+    );
     return res.rowsAffected
-      ? NextResponse.json({ modified: now })
+      ? NextResponse.json({ modified })
       : fail("Server copy changed. Refresh and try again.", 409);
   }
   return fail("Invalid request.");

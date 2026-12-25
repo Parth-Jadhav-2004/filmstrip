@@ -59,11 +59,6 @@ try {
     );
     await call(page, { action: "letterboxd", letterboxd: "movie_test" });
     await click("Account");
-    await dialog
-      .getByRole("button", { name: "Upload", exact: true })
-      .first()
-      .click();
-    await click("Confirm");
     await button("Download copy").waitFor();
     const other = await browser.newPage();
     await other.goto(url);
@@ -86,8 +81,10 @@ try {
     await click("Account");
     await click("Download copy");
     await dialog.getByText("Saved on this device").waitFor();
-    await click("Delete");
-    await click("Confirm");
+    for (let i = 0; i < 2; i++) {
+      await click("Delete");
+      await click("Confirm");
+    }
     await dialog.getByText("No synced projects yet.").waitFor();
     await click("Close");
     await page.reload();

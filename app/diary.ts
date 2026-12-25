@@ -1,10 +1,28 @@
 import Papa from "papaparse";
 import { blank, type Film } from "./model";
-export async function api(path: string) {
-  const r = await fetch("/api/" + path);
+export async function api(path: string, signal?: AbortSignal) {
+  const r = await fetch("/api/" + path, { signal });
   const result = await r.json();
   if (!r.ok) throw Error(result.error || "Unable to load films.");
   return result;
+}
+export async function loadGallery(f: Film) {
+  const film = f.id ? f : await enrich(f, true);
+  if (!/^\d+$/.test(film.id)) return film;
+  const images = await api(
+    "catalog?id=" + film.id + "&type=" + film.type + "&gallery=1",
+  );
+  const merge = (a: string[] = [], b: string[] = []) => [
+    ...new Set([...a, ...b]),
+  ];
+  return {
+    ...film,
+    posters: merge(film.posters, images.posters),
+    stills: merge(film.stills, images.stills),
+    logos: merge(film.logos, images.logos),
+    languages: { ...film.languages, ...images.languages },
+    galleryLoaded: true,
+  };
 }
 export async function enrich(f: Film, diary: boolean): Promise<Film> {
   try {

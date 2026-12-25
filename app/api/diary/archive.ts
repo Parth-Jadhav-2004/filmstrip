@@ -29,7 +29,8 @@ export async function saveDiary(
   const statements = films.map((f) => ({
     sql: `INSERT INTO diary_entries(owner,handle,entry_key,watched,film)
    SELECT owner,lower(handle),?,?,? FROM diary_profiles WHERE lower(handle)=? ${owner ? "AND owner=?" : ""}
-   ON CONFLICT(owner,handle,entry_key) DO UPDATE SET watched=excluded.watched, film=excluded.film`,
+   ON CONFLICT(owner,handle,entry_key) DO UPDATE SET watched=excluded.watched, film=excluded.film
+   WHERE diary_entries.watched<>excluded.watched OR diary_entries.film<>excluded.film`,
     args: [
       f.link || JSON.stringify([f.date, f.title, f.year]),
       f.date,

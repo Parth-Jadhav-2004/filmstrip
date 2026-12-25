@@ -6,7 +6,9 @@ import { Label } from "./ui/label";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
 import { useState } from "react";
 import { useAuth, useSignIn, useSignUp } from "@clerk/nextjs";
+import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { useForm } from "react-hook-form";
+import { requestLibrary } from "./libraryClient";
 export function Landing() {
   return (
     <div className="frame publicPage">
@@ -65,35 +67,158 @@ export function Landing() {
   );
 }
 
-export function Auth({ mode }: { mode: "login" | "signup" }) {
-  const login = mode === "login";
-  const { register, handleSubmit } = useForm<{
+type Mode = "login" | "signup" | "forgot-username" | "forgot-password";
+type Step = "start" | "code" | "unknown" | "trust" | "new-password";
+const headings = {
+  login: "Welcome back",
+  signup: "Create an account",
+  "forgot-username": "Find your username",
+  "forgot-password": "Reset your password",
+};
+
+function check({
+  error,
+}: {
+  error: { longMessage?: string; message: string } | null;
+}) {
+  if (error) throw Error(error.longMessage || error.message);
+}
+
+const invalidCode =
+  "That code is incorrect or expired. Check your email or request a new code.";
+
+export function Auth({ mode }: { mode: Mode }) {
+  const login = mode === "login",
+    signup = mode === "signup";
+  const recovery = !login && !signup;
+  const usernameRecovery = mode === "forgot-username";
+  const [step, setStep] = useState<Step>("start");
+  const [resent, setResent] = useState(false);
+  const [visible, show] = useState(false);
+  const { register, handleSubmit, resetField } = useForm<{
     name: string;
+    email: string;
     password: string;
-  }>();
+    code: string;
+  }>({ shouldUnregister: true });
   const { busy, error, run } = useTask();
   const { isLoaded: ready } = useAuth();
   const { signIn } = useSignIn();
   const { signUp } = useSignUp();
-  const [visible, show] = useState(false);
-  const submit = handleSubmit(({ name, password }) =>
-    run(async () => {
-      const username = name.trim().toLowerCase();
-      const { error } = login
-        ? await signIn.password({ identifier: username, password })
-        : await signUp.password({ username, password });
-      if (error) throw Error(error.longMessage || error.message);
-      const attempt = login ? signIn : signUp;
-      if (attempt.status !== "complete")
-        throw Error("Account setup is incomplete. Please contact support.");
-      const result = await attempt.finalize({
-        navigate: ({ decorateUrl }) => {
-          location.replace(decorateUrl("/dashboard"));
+  const enteringCode =
+    step === "code" || step === "trust" || step === "unknown";
+
+  async function sendCode(target: "code" | "trust") {
+    if (target === "trust") check(await signIn.mfa.sendEmailCode());
+    else if (signup) check(await signUp.verifications.sendEmailCode());
+    else if (usernameRecovery) check(await signIn.emailCode.sendCode());
+    else check(await signIn.resetPasswordEmailCode.sendCode());
+    setStep(target);
+  }
+
+  async function finish() {
+    if (
+      !signup &&
+      (signIn.status === "needs_client_trust" ||
+        signIn.status === "needs_second_factor") &&
+      signIn.supportedSecondFactors.some(
+        (factor) => factor.strategy === "email_code",
+      )
+    )
+      return sendCode("trust");
+    const attempt = signup ? signUp : signIn;
+    if (attempt.status !== "complete")
+      throw Error("We couldn’t finish verification. Please start again.");
+    check(
+      await attempt.finalize({
+        navigate: async ({ decorateUrl }) => {
+          if (!signup) await requestLibrary({ action: "skipSetup" });
+          const path = signup
+            ? "/onboarding/profile"
+            : usernameRecovery
+              ? "/settings"
+              : "/dashboard";
+          location.replace(decorateUrl(path));
         },
-      });
-      if (result.error) throw Error(result.error.message);
+      }),
+    );
+  }
+
+  const submit = handleSubmit(({ name, email, password, code }) =>
+    run(async () => {
+      setResent(false);
+      if (step === "start") {
+        if (login) {
+          check(
+            await signIn.password({
+              identifier: name.trim().toLowerCase(),
+              password,
+            }),
+          );
+          return finish();
+        }
+        const emailAddress = email.trim();
+        if (signup) {
+          check(
+            await signUp.password({
+              username: name.trim().toLowerCase(),
+              emailAddress,
+              password,
+            }),
+          );
+        } else {
+          const result = await signIn.create({ identifier: emailAddress });
+          // Give an unknown address the same prompt as a registered one.
+          if (
+            result.error &&
+            isClerkAPIResponseError(result.error) &&
+            result.error.errors.some(
+              (e) => e.code === "form_identifier_not_found",
+            )
+          ) {
+            setStep("unknown");
+            return;
+          }
+          check(result);
+        }
+        return sendCode("code");
+      }
+      if (step === "unknown") throw Error(invalidCode);
+      if (step === "new-password") {
+        check(
+          await signIn.resetPasswordEmailCode.submitPassword({
+            password,
+            signOutOfOtherSessions: true,
+          }),
+        );
+      } else if (step === "trust") {
+        check(await signIn.mfa.verifyEmailCode({ code }));
+      } else if (signup) {
+        check(await signUp.verifications.verifyEmailCode({ code }));
+      } else {
+        const factor = usernameRecovery
+          ? signIn.emailCode
+          : signIn.resetPasswordEmailCode;
+        const result = await factor.verifyCode({ code });
+        if (result.error) throw Error(invalidCode);
+        if (signIn.status === "needs_new_password") {
+          setStep("new-password");
+          return;
+        }
+      }
+      await finish();
     }),
   );
+
+  const action = enteringCode
+    ? "Verify code"
+    : step === "new-password"
+      ? "Reset password"
+      : recovery
+        ? "Send code"
+        : login
+          ? "Log in"
+          : "Create account";
   return (
     <div className="frame">
       <header className="mast">
@@ -108,61 +233,148 @@ export function Auth({ mode }: { mode: "login" | "signup" }) {
         </div>
         <form className="stack authForm" method="post" onSubmit={submit}>
           <noscript>Enable JavaScript to continue securely.</noscript>
-          <h1>{login ? "Welcome back" : "Create an account"}</h1>
-          <Label className="field">
-            Username
-            <Input
-              autoComplete="username"
-              autoCapitalize="none"
-              spellCheck={false}
-              required
-              pattern={"[a-zA-Z0-9_\\-]{3,32}"}
-              title="3–32 letters, numbers, underscores or hyphens"
-              {...register("name")}
-            />
-          </Label>
-          <div className="field">
-            <Label htmlFor="password">Password</Label>
-            <div className="password">
+          <h1>
+            {enteringCode
+              ? "Check your email"
+              : step === "new-password"
+                ? "Choose a new password"
+                : headings[mode]}
+          </h1>
+          {step === "start" && recovery && (
+            <p>
+              {usernameRecovery
+                ? "Use your recovery email to sign in with a code and see your username in Profile."
+                : "Enter your recovery email to get a password reset code."}
+            </p>
+          )}
+          {step === "start" && !recovery && (
+            <Label className="field">
+              {login ? "Username or email" : "Username"}
               <Input
-                id="password"
-                disabled={!ready}
+                autoComplete="username"
+                autoCapitalize="none"
+                spellCheck={false}
                 required
-                type={visible ? "text" : "password"}
-                autoComplete={login ? "current-password" : "new-password"}
-                minLength={login ? undefined : 15}
-                {...register("password")}
+                pattern={login ? undefined : "[a-zA-Z0-9_\\-]{3,32}"}
+                title={
+                  login
+                    ? undefined
+                    : "3–32 letters, numbers, underscores or hyphens"
+                }
+                {...register("name")}
               />
-              <Button
-                aria-label={visible ? "Hide password" : "Show password"}
-                variant="ghost"
-                size="icon"
-                type="button"
-                onClick={() => show(!visible)}
-              >
-                {visible ? <EyeOff /> : <Eye />}
-              </Button>
+            </Label>
+          )}
+          {step === "start" && !login && (
+            <Label className="field">
+              Recovery email
+              <Input
+                type="email"
+                required
+                autoComplete="email"
+                autoCapitalize="none"
+                spellCheck={false}
+                {...register("email")}
+              />
+            </Label>
+          )}
+          {enteringCode && (
+            <>
+              <p role="status">
+                {resent
+                  ? "A new code was requested."
+                  : step === "trust"
+                    ? "Enter the code sent to your email to confirm this device."
+                    : signup
+                      ? "Enter the code we sent to verify your recovery email."
+                      : "If that address is linked to an account, you’ll receive a six-digit code."}
+              </p>
+              <Label className="field">
+                Verification code
+                <Input
+                  autoFocus
+                  required
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  pattern="[0-9]{6}"
+                  maxLength={6}
+                  {...register("code")}
+                />
+              </Label>
+            </>
+          )}
+          {((step === "start" && !recovery) || step === "new-password") && (
+            <div className="field">
+              <Label htmlFor="password">
+                {step === "new-password" ? "New password" : "Password"}
+              </Label>
+              <div className="password">
+                <Input
+                  id="password"
+                  disabled={!ready}
+                  required
+                  type={visible ? "text" : "password"}
+                  autoComplete={login ? "current-password" : "new-password"}
+                  minLength={login ? undefined : 15}
+                  {...register("password")}
+                />
+                <Button
+                  aria-label={visible ? "Hide password" : "Show password"}
+                  variant="ghost"
+                  size="icon"
+                  type="button"
+                  onClick={() => show(!visible)}
+                >
+                  {visible ? <EyeOff /> : <Eye />}
+                </Button>
+              </div>
+              {!login && <small>Use at least 15 characters.</small>}
             </div>
-
-            {!login && (
-              <small>
-                Use at least 15 characters. Save your password somewhere safe.
-                There’s no password reset.
-              </small>
-            )}
-          </div>
-          {!login && <div id="clerk-captcha" />}
+          )}
+          {signup && <div id="clerk-captcha" />}
           {error}
           <Button type="submit" className="cta" disabled={busy || !ready}>
-            {busy ? "Please wait…" : login ? "Log in" : "Create account"}
+            {busy ? "Please wait…" : action}
             <ArrowRight />
           </Button>
-          <p>
-            {login ? "New to Filmstrip? " : "Already have an account? "}
-            <a href={login ? "/signup" : "/login"}>
-              {login ? "Sign up" : "Log in"}
-            </a>
-          </p>
+          {enteringCode && (
+            <Button
+              variant="outline"
+              type="button"
+              disabled={busy || !ready}
+              onClick={() =>
+                run(async () => {
+                  if (step !== "unknown") await sendCode(step);
+                  resetField("code");
+                  setResent(true);
+                })
+              }
+            >
+              Resend code
+            </Button>
+          )}
+          {step === "start" && login && (
+            <p className="recoveryLinks">
+              <a href="/forgot-username">Forgot username?</a>
+              <a href="/forgot-password">Forgot password?</a>
+            </p>
+          )}
+          {step !== "start" ? (
+            <p>
+              <a href={"/" + mode}>Start over</a>
+            </p>
+          ) : recovery ? (
+            <p>
+              <a href="/login">Back to log in</a>
+            </p>
+          ) : (
+            <p>
+              {login ? "New to Filmstrip? " : "Already have an account? "}
+              <a href={login ? "/signup" : "/login"}>
+                {login ? "Sign up" : "Log in"}
+              </a>
+            </p>
+          )}
         </form>
       </main>
     </div>

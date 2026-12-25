@@ -1,5 +1,6 @@
 import { timingSafeEqual } from "node:crypto";
 import { syncBatch } from "../archive";
+import { recordSync } from "../../admin/usage";
 
 export async function POST(req: Request) {
   const secret = process.env.DIARY_SYNC_SECRET;
@@ -12,10 +13,13 @@ export async function POST(req: Request) {
   if (!/^[a-z0-9_-]{0,40}$/.test(after))
     return new Response(null, { status: 400 });
   try {
-    return Response.json(await syncBatch(after), {
+    const result = await syncBatch(after);
+    await recordSync(result.failed);
+    return Response.json(result, {
       headers: { "Cache-Control": "no-store" },
     });
   } catch {
+    await recordSync(-1);
     return new Response(null, { status: 503 });
   }
 }
