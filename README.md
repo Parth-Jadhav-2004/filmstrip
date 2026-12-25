@@ -4,7 +4,7 @@
 
 **Turn a film you love, your last four watches, or a month of movies into a poster you can share.**
 
-[Open Filmstrip](https://preview-hbia--filmstrip.amplify.app)
+[Open Filmstrip](https://filmstrip.parthjadhav.dev)
 
 </div>
 
@@ -23,7 +23,7 @@
 - Choose from 12 poster layouts and switch between portrait, story, square and wide formats.
 - Swap posters and backdrops, upload your own artwork or match the colors to a film still.
 - Move, resize and lock layers. Fine-tune the type, grain and lighting, then save the look as a preset.
-- Resume a draft, save alternate versions or upload selected projects to your library.
+- Resume a draft across devices with automatic cloud saving, or save alternate versions in your library.
 - Export PNGs and JPEGs up to 4K, download a batch as a ZIP or add motion to a poster.
 
 ## On your phone
