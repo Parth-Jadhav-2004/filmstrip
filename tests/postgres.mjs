@@ -67,6 +67,7 @@ try {
     },
   });
   const { POST, GET } = await import("../app/api/library/route.ts");
+  const { recentProjects } = await import("../app/api/library/projects.ts");
   const { GET: admin } = await import("../app/api/admin/route.ts");
   const { periods, track, recordSync } =
     await import("../app/api/admin/usage.ts");
@@ -119,6 +120,10 @@ try {
   const original = await call(draft);
   assert.equal((await call()).drafts.length, 1);
   assert.equal((await call()).projects.length, 1);
+  const recent = await recentProjects("clerk/user_sample");
+  assert.deepEqual(recent.drafts, (await call()).drafts);
+  assert.deepEqual(recent.projects, (await call()).projects);
+  assert.equal(recent.partial, false);
   await call(draft, 409);
   const edited = await call({ ...draft, modified: original.modified });
   await call({ ...draft, modified: original.modified }, 409);

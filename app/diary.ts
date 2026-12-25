@@ -141,10 +141,10 @@ export async function readDiary(input: File) {
     });
   });
 }
+export const diaryPath = (user: string) =>
+  "diary?user=" + encodeURIComponent(user.trim());
 export async function getDiary(user: string): Promise<Film[]> {
-  const entries: Film[] = await api(
-    "diary?user=" + encodeURIComponent(user.trim()),
-  );
+  const entries: Film[] = await api(diaryPath(user));
   return entries
     .filter((f) => f.title && isWatchDate(f.date))
     .sort((a, b) => b.date.localeCompare(a.date));

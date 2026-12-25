@@ -1,6 +1,8 @@
 import { database, hosted } from "./database";
 import { member } from "./member";
-import { identity, preferences, steps, destination } from "../../profile";
+import { listProjects } from "./projects";
+import { identity, preferences } from "../../profileSchemas";
+import { steps, destination } from "../../profile";
 import { z } from "zod";
 import { NextRequest, NextResponse } from "next/server";
 
@@ -103,24 +105,11 @@ async function handle(req: NextRequest) {
     });
   }
   if (action === "list") {
-    const records = (
-      await db.execute({
-        sql: "SELECT id,name,modified FROM projects WHERE owner=? ORDER BY modified DESC",
-        args: [owner],
-      })
-    ).rows.map((row) => ({
-      id: String(row.id),
-      name: String(row.name),
-      modified: Number(row.modified),
-    }));
     return NextResponse.json(
       {
         name: profile.display,
         letterboxd: profile.handle,
-        projects: records.filter((item) => !item.id.startsWith("draft:")),
-        drafts: records
-          .filter((item) => item.id.startsWith("draft:"))
-          .map((item) => ({ ...item, id: item.id.slice(6) })),
+        ...(await listProjects(owner)),
         hosted,
       },
       { headers: { "Cache-Control": "private, no-store" } },

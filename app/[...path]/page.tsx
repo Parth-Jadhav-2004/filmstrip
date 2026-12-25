@@ -1,8 +1,10 @@
 import { redirect, notFound } from "next/navigation";
+import { after } from "next/server";
 import { member } from "../api/library/member";
+import { recentProjects } from "../api/library/projects";
 import { isAdmin } from "../api/admin/access";
 import { destination, steps } from "../profile";
-import { Onboarding } from "../Onboarding";
+import { Onboarding } from "../AccountScreens";
 import Workspace from "../Workspace";
 
 export default async function Page({
@@ -15,7 +17,7 @@ export default async function Page({
   if (path.includes(".") || path.startsWith("_next")) notFound();
   if (path === "sign-up") redirect("/signup");
   if (path === "sign-in") redirect("/login");
-  const m = await member();
+  const m = await member(after);
   if (!m) redirect("/login");
   const target = destination(m);
   const index = steps.findIndex((s) => path === "onboarding/" + s);
@@ -36,5 +38,14 @@ export default async function Page({
     ].includes(path)
   )
     notFound();
-  return <Workspace key={m.owner} member={m} admin={await isAdmin()} />;
+  const initialProjects =
+    path === "dashboard" ? recentProjects(m.owner) : undefined;
+  return (
+    <Workspace
+      key={m.owner}
+      member={m}
+      admin={await isAdmin()}
+      initialProjects={initialProjects}
+    />
+  );
 }

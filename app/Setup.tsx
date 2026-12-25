@@ -19,17 +19,11 @@ import {
 } from "./kit";
 import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
 import { navigate, warmEditor } from "./navigation";
-import {
-  type Member,
-  identity,
-  preferences,
-  steps,
-  compose,
-  looks,
-} from "./profile";
+import { type Member, steps, compose, looks } from "./profile";
 import { type Project, type Film, art, demo, sizes } from "./model";
 import { enrich, getDiary } from "./diary";
 import { requestLibrary } from "./libraryClient";
+import { identity, preferences } from "./profileSchemas";
 import { Source } from "./Source";
 const Poster = dynamic(() => import("./Poster"), { ssr: false });
 const headings = [

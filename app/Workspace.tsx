@@ -1,10 +1,11 @@
 "use client";
 import { createDiary } from "./diary";
 import { usePathname } from "next/navigation";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
+import type { InitialProjects } from "./api/library/projects";
 import { navigate, clientScreen } from "./navigation";
 import Home from "./Home";
-import { Setup } from "./Setup";
+import { Setup } from "./AccountScreens";
 import type { Member } from "./profile";
 
 const Studio = clientScreen(() => import("./Studio"), "editor");
@@ -12,9 +13,11 @@ const Studio = clientScreen(() => import("./Studio"), "editor");
 export default function Workspace({
   member,
   admin,
+  initialProjects,
 }: {
   member: Member;
   admin: boolean;
+  initialProjects?: InitialProjects;
 }) {
   const [profile, setProfile] = useState(member);
   const flow = useMemo(
@@ -26,7 +29,15 @@ export default function Workspace({
     revision?: number;
     at: number;
   }>();
-  const path = usePathname().slice(1).replace(/\/$/, "");
+  const path = usePathname().slice(1).replace(/\/$/, "") || "dashboard";
+  useEffect(() => {
+    if (location.pathname === "/") history.replaceState(null, "", "/dashboard");
+  }, []);
+  // Never replay the opening snapshot after editing or switching screens.
+  const [opening, setOpening] = useState(initialProjects);
+  useEffect(() => {
+    if (path !== "dashboard") setOpening(undefined);
+  }, [path]);
   if (path === "settings")
     return (
       <Setup
@@ -48,6 +59,7 @@ export default function Workspace({
     );
   return (
     <Home
+      initialProjects={opening}
       flow={flow}
       member={profile}
       path={path}

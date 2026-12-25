@@ -3,7 +3,13 @@ import { database, type Database } from "./database";
 import { defaults, type Member } from "../../profile";
 import { recordActivity, today } from "../admin/usage";
 
-async function lookup(db: Database, userId: string): Promise<Member | null> {
+type Defer = (task: () => Promise<void>) => void;
+
+async function lookup(
+  db: Database,
+  userId: string,
+  defer?: Defer,
+): Promise<Member | null> {
   const row = (
     await db.execute({
       sql: `SELECT a.owner,a.step,a.settings,d.handle,v.last_day FROM clerk_identities c
@@ -15,10 +21,14 @@ async function lookup(db: Database, userId: string): Promise<Member | null> {
   ).rows[0];
   if (!row) return null;
   const owner = String(row.owner);
-  if (Number(row.last_day || 0) < today(Date.now()))
-    await recordActivity(owner).catch(() =>
-      console.warn("Activity counter unavailable"),
-    );
+  if (Number(row.last_day || 0) < today(Date.now())) {
+    const record = () =>
+      recordActivity(owner).catch(() =>
+        console.warn("Activity counter unavailable"),
+      );
+    if (defer) defer(record);
+    else await record();
+  }
   return {
     ...defaults(owner),
     ...JSON.parse(String(row.settings)),
@@ -28,11 +38,11 @@ async function lookup(db: Database, userId: string): Promise<Member | null> {
   };
 }
 
-export async function member(): Promise<Member | null> {
+export async function member(defer?: Defer): Promise<Member | null> {
   const { userId } = await auth();
   if (!userId) return null;
   const db = await database();
-  const existing = await lookup(db, userId);
+  const existing = await lookup(db, userId, defer);
   if (existing) return existing;
 
   // Only the first request needs Clerk's Backend API. A username can be
@@ -69,7 +79,7 @@ export async function member(): Promise<Member | null> {
       args: [userId, owner],
     },
   ]);
-  const linked = await lookup(db, userId);
+  const linked = await lookup(db, userId, defer);
   if (!linked || linked.owner !== owner)
     throw Error("Account mapping unavailable.");
   return linked;

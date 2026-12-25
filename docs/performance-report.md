@@ -1,5 +1,21 @@
 # Filmstrip performance report
 
+## Returning to the dashboard
+
+Opening `/` with a valid session now renders the dashboard in one request. The server streams up to six recent drafts and six saved copies while the browser loads the workspace. The full library still checks for additional records, and pending edits trigger a fresh read after sync.
+
+| Median time from navigation | Desktop before | Desktop after | Mobile before | Mobile after |
+| --- | ---: | ---: | ---: | ---: |
+| First contentful paint | 268 ms | 164 ms | 540 ms | 360 ms |
+| Cloud draft visible in the layout | 669 ms | 171 ms | 1,459 ms | 547 ms |
+| Client shell mounted | 541 ms | 414 ms | 1,249 ms | 1,089 ms |
+
+These are five repeat visits per build, alternating local production builds in Chromium after visiting `/dashboard` to warm each cache. The test used one development Clerk session, local SQLite, one cloud draft and no linked diary. Desktop used 80 ms latency and 20 Mbps download. Mobile emulation used 150 ms latency, 5 Mbps download and 4× CPU throttling. A draft counts when its title first has a layout box. The mount measurement tracks the first viewport update in the client shell. Neither metric measures the time to open the editor. Hosted database latency, authentication refreshes and physical phones may give different results.
+
+Run `node tests/reopen.mjs` with the environment described below to check one build. It verifies that opening the site skips the redirect and the separate library request, that navigation works, and that the seventh draft appears in Library.
+
+## Earlier in-app performance work
+
 Two interactions passed the 10× target. The full template shelf loaded 19× faster, and repeating a title search in the same workspace was 84× faster. A new title search still takes about 0.86 seconds in this test.
 
 ## Browser measurements

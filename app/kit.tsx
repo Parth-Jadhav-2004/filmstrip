@@ -1,6 +1,6 @@
 "use client";
 import { SectionLink, navigate, warmEditor } from "./navigation";
-import { Modal } from "./controls";
+import dynamic from "next/dynamic";
 import { Button } from "./ui/button";
 import { Avatar, AvatarFallback, AvatarImage } from "./ui/avatar";
 import {
@@ -18,6 +18,7 @@ import { saveLocal } from "./cloud";
 import type { Project } from "./model";
 import { Brand, useTask } from "./shared";
 export { Brand, useTask };
+const Modal = dynamic(() => import("./controls").then((m) => m.Modal));
 export function Portrait({ m }: { m: Member }) {
   return (
     <Avatar className="portrait">

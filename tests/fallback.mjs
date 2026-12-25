@@ -90,6 +90,12 @@ try {
   await page.context().addCookies(await signedIn.context().cookies());
   for (const path of guestPaths) {
     const response = await page.request.get(base + path, { maxRedirects: 0 });
+    if (path === "/") {
+      assert.equal(response.status(), 200);
+      assert.match(response.headers()["cache-control"], /no-store/);
+      assert.match(await response.text(), /Your studio/);
+      continue;
+    }
     assert.equal(response.status(), 307, path);
     assert.equal(
       new URL(response.headers().location, base).pathname,

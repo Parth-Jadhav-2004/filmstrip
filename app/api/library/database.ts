@@ -1,4 +1,4 @@
-import { createClient, type InValue, type Value } from "@libsql/client";
+import type { InValue, Value } from "@libsql/client";
 import type { Pool, PoolClient } from "pg";
 type Stmt = { sql: string; args: InValue[] };
 type Result = { rows: Record<string, Value>[]; rowsAffected: number };
@@ -63,6 +63,7 @@ export async function connect() {
     );
     return postgresStore(pool);
   }
+  const { createClient } = await import("@libsql/client");
   const remote = process.env.TURSO_DATABASE_URL;
 
   const db = createClient({

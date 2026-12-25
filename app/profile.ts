@@ -1,4 +1,5 @@
-import { z } from "zod";
+import type { z } from "zod";
+import type { identity, preferences } from "./profileSchemas";
 import {
   blank,
   start,
@@ -8,14 +9,6 @@ import {
   type Project,
 } from "./model";
 export const steps = ["profile", "letterboxd", "preferences", "preview"];
-export const identity = z.object({
-  display: z.string().trim().min(1).max(48),
-  credit: z.string().trim().max(48),
-  avatar: z
-    .string()
-    .max(80000)
-    .regex(/^(?:data:image\/jpeg;base64,[a-zA-Z0-9+/=]+)?$/),
-});
 export const looks = {
   Minimal: "Noir",
   Cinematic: "Cinema",
@@ -23,17 +16,6 @@ export const looks = {
   "Art focused": "Panorama",
   Typography: "Marquee",
 } as const;
-export const preferences = z.object({
-  format: z.enum(["Portrait", "Story", "Square", "Wide"]),
-  look: z.enum([
-    "Minimal",
-    "Cinematic",
-    "Editorial",
-    "Art focused",
-    "Typography",
-  ]),
-  kind: z.enum(["Poster", "Four films", "Monthly story"]),
-});
 export type Member = z.infer<typeof identity> &
   z.infer<typeof preferences> & {
     owner: string;

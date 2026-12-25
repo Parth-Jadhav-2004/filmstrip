@@ -98,7 +98,14 @@ try {
     rating: 4,
   };
   await call(page, { action: "letterboxd", letterboxd: "fixture" });
-  await page.route("**/api/diary?*", (r) => r.fulfill({ json: [film] }));
+  let feedReads = 0;
+  await page.route("**/api/diary?*", (r) => {
+    feedReads++;
+    return r.fulfill({
+      json: [film],
+      headers: { "Cache-Control": "no-store" },
+    });
+  });
   await page.route("**/api/monthly?*", (r) =>
     r.fulfill({ json: { source: "api", month: "2025-11", films: [film] } }),
   );
@@ -113,6 +120,11 @@ try {
   });
   await page.reload();
   await page.getByText(/Latest .*Diary sample/).click();
+  assert.equal(
+    feedReads,
+    1,
+    "Hydration should reuse the dashboard feed preload",
+  );
   await button("Text").click();
   const title = page.getByRole("textbox", { name: "Title", exact: true });
   await title.fill("My custom title");

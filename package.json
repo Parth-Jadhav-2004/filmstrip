@@ -9,7 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node tests/onboarding.mjs && node tests/transitions.mjs && node tests/returning.mjs && node tests/cloud.mjs && node tests/fallback.mjs && node tests/workflows.mjs && node tests/mobile.mjs && node tests/artwork.mjs && node tests/editor.mjs && node tests/studio.mjs && node tests/monthApi.mjs && node tests/monthly.mjs && node tests/daily.mjs && node tests/postgres.mjs",
     "test:catalog": "node tests/catalog.mjs",
-    "test:performance": "node tests/performance.mjs && node tests/diary-performance.mjs"
+    "test:performance": "node tests/reopen.mjs && node tests/performance.mjs && node tests/diary-performance.mjs"
   },
   "keywords": [],
   "author": "",

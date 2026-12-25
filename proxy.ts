@@ -11,6 +11,12 @@ const authenticate = clerkMiddleware(async (auth, req) => {
     ) &&
     (await auth()).userId
   ) {
+    if (req.nextUrl.pathname === "/" && req.method === "GET") {
+      // Serve the authenticated page in this request, bypassing guest HTML.
+      return NextResponse.rewrite(new URL("/dashboard", req.url), {
+        headers: { "Cache-Control": "private, no-store" },
+      });
+    }
     return NextResponse.redirect(new URL("/dashboard", req.url));
   }
   // The diary scheduler authenticates its own bearer token.

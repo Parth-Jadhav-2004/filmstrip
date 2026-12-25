@@ -1,5 +1,13 @@
 "use client";
-import { useState, useEffect, useRef } from "react";
+import {
+  Suspense,
+  use,
+  useState,
+  useEffect,
+  useRef,
+  type ReactNode,
+} from "react";
+import type { InitialProjects } from "./api/library/projects";
 import { SectionLink, navigate, warmEditor, clientScreen } from "./navigation";
 import { set, del, get } from "idb-keyval";
 import {
@@ -36,9 +44,11 @@ import {
   type Project,
   type Style,
 } from "./model";
-import type { createDiary } from "./diary";
-import { Source } from "./Source";
+import { diaryPath, type createDiary } from "./diary";
+import { preload } from "react-dom";
+import dynamic from "next/dynamic";
 
+const Source = dynamic(() => import("./Source").then((m) => m.Source));
 const Monthly = clientScreen(() => import("./Monthly"), "monthly story");
 const Library = clientScreen(
   async () => ({ default: (await import("./Library")).Library }),
@@ -59,6 +69,25 @@ function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
       tiles.set(item.id, item);
   }
   return [...tiles.values()].sort((a, b) => b.modified - a.modified);
+}
+function ProjectShelves({
+  projects,
+  items,
+  saved,
+  shelf,
+}: {
+  projects?: InitialProjects;
+  items: Tile[];
+  saved: Tile[];
+  shelf: (rows: Tile[], copies?: boolean) => ReactNode;
+}) {
+  const cloud = projects && use(projects);
+  return (
+    <>
+      {shelf(cloud?.drafts ?? items)}
+      {shelf(cloud?.projects ?? saved, true)}
+    </>
+  );
 }
 function Templates({
   member: m,
@@ -106,11 +135,13 @@ function Templates({
   );
 }
 export default function Home({
+  initialProjects,
   member: m,
   path,
   openDraft,
   flow,
 }: {
+  initialProjects?: InitialProjects;
   flow: ReturnType<typeof createDiary>;
   openDraft: (id: string, revision?: number) => void;
   member: Member;
@@ -129,9 +160,20 @@ export default function Home({
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
+  // Start the linked feed during HTML parsing. The normal same-origin
+  // fetch consumes this response without persisting personal reviews.
+  if (dash && m.handle && typeof window === "undefined")
+    preload("/api/" + diaryPath(m.handle), {
+      as: "fetch",
+      crossOrigin: "anonymous",
+    });
   const lastRefresh = useRef(0);
+  const opening = useRef(initialProjects);
+  const [partial, setPartial] = useState(false);
   const checked = useRef(new Map<string, number>());
   async function refresh() {
+    const initial = opening.current;
+    opening.current = undefined;
     lastRefresh.current = Date.now();
     checked.current.clear();
     let data = await localEntries<Item>(m.owner, true);
@@ -147,8 +189,11 @@ export default function Home({
     const copies = projectPrefix(m.owner);
     const localDrafts = filtered(drafts),
       localCopies = filtered(copies);
-    store(localDrafts);
-    list(localCopies);
+    // Retain the preview when expanding it to the full library.
+    if (!partial) {
+      store(localDrafts);
+      list(localCopies);
+    }
     if (localDrafts.length || localCopies.length) setLoading(false);
     old(
       data.filter(
@@ -172,7 +217,11 @@ export default function Home({
       }
     }
     try {
-      const cloud = await requestLibrary({ action: "list", owner: m.owner });
+      // Pending writes can change revisions after the page was rendered.
+      const snapshot = retried ? null : await initial;
+      const cloud =
+        snapshot ?? (await requestLibrary({ action: "list", owner: m.owner }));
+      setPartial(!!snapshot?.partial);
       if (retried) data = await localEntries<Item>(m.owner, true);
       checked.current = new Map(
         cloud.drafts.map((row: CloudRecord) => [row.id, row.modified]),
@@ -189,8 +238,13 @@ export default function Home({
     }
   }
   useEffect(() => {
-    if ((dash || library) && Date.now() - lastRefresh.current >= 30_000)
+    if (
+      (dash || library) &&
+      ((library && partial) || Date.now() - lastRefresh.current >= 30_000)
+    )
       refresh().catch(() => fail("Device storage is unavailable."));
+  }, [dash, library, partial]);
+  useEffect(() => {
     if (dash && m.handle)
       flow
         .read()
@@ -202,7 +256,7 @@ export default function Home({
           warn(true);
           update([]);
         });
-  }, [dash, library, flow]);
+  }, [dash, flow]);
   useEffect(() => {
     open(null);
     toggle(false);
@@ -510,10 +564,14 @@ export default function Home({
           </section>
         )}
         {(dash || library) && (
-          <>
-            {shelf(items)}
-            {shelf(saved, true)}
-          </>
+          <Suspense fallback={null}>
+            <ProjectShelves
+              projects={dash && loading ? initialProjects : undefined}
+              items={items}
+              saved={saved}
+              shelf={shelf}
+            />
+          </Suspense>
         )}
         {library && loading && !error && (
           <div className="empty" role="status">
