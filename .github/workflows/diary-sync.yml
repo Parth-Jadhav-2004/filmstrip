@@ -1,0 +1,66 @@
+name: Daily Letterboxd sync
+on:
+  schedule:
+    - cron: "17 0 * * *"
+  workflow_dispatch:
+
+permissions: {}
+concurrency:
+  group: daily-diary
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Refresh linked public diaries
+        shell: node {0}
+        env:
+          PREVIEW_SECRET: ${{ secrets.FILMSTRIP_DIARY_PREVIEW }}
+          PRODUCTION_SECRET: ${{ secrets.FILMSTRIP_DIARY_PRODUCTION }}
+        run: |
+          async function sync(origin, secret) {
+            let remaining = 0;
+            for (let attempt = 0; attempt < 3; attempt++) {
+              if (attempt) await new Promise(resolve => setTimeout(resolve, attempt * 15000));
+              let after = "", processed = 0;
+              remaining = 0;
+              do {
+                const url = new URL("/api/diary/sync", origin);
+                url.searchParams.set("after", after);
+                try {
+                  const response = await fetch(url, {
+                    method: "POST", redirect: "error",
+                    signal: AbortSignal.timeout(45000),
+                    headers: { Authorization: "Bearer " + secret }
+                  });
+                  if (!response.ok) throw Error("HTTP " + response.status);
+                  const batch = await response.json();
+                  if (!Number.isInteger(batch.processed) || !Number.isInteger(batch.failed) ||
+                      (batch.next !== null && !(typeof batch.next === "string" && batch.next > after)))
+                    throw Error("Invalid batch");
+                  processed += batch.processed;
+                  remaining += batch.failed;
+                  after = batch.next;
+                } catch {
+                  remaining++;
+                  break;
+                }
+              } while (after);
+              console.log({origin, processed, remaining});
+              if (!remaining) return;
+            }
+            throw Error("Diary refresh incomplete");
+          }
+          async function main() {
+            const jobs = [];
+            if (process.env.PREVIEW_SECRET)
+              jobs.push(sync("https://preview-hbia--filmstrip.amplify.app", process.env.PREVIEW_SECRET));
+            if (process.env.PRODUCTION_SECRET)
+              jobs.push(sync("https://filmstrip.parthjadhav.dev", process.env.PRODUCTION_SECRET));
+            const results = await Promise.allSettled(jobs);
+            if (!jobs.length || results.some(result => result.status === "rejected"))
+              throw Error("Check the diary sync endpoints and secrets.");
+          }
+          main();
