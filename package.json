@@ -18,6 +18,7 @@
     "@aws-amplifygen3/db-js": "^1.0.0",
     "@aws-amplifygen3/postgrest-js": "^1.0.0",
     "@clerk/nextjs": "^7.15.3",
+    "@clerk/shared": "^4.55.0",
     "@clerk/ui": "^1.48.0",
     "@fontsource-variable/dm-sans": "^5.3.1",
     "@fontsource-variable/geist": "^5.3.1",

@@ -1,6 +1,8 @@
 import { clerkMiddleware } from "@clerk/nextjs/server";
+import { parsePublishableKey } from "@clerk/shared/keys";
+import { NextRequest, type NextFetchEvent } from "next/server";
 
-export default clerkMiddleware(async (auth, req) => {
+const authenticate = clerkMiddleware(async (auth, req) => {
   // The diary scheduler authenticates its own bearer token.
   if (
     req.nextUrl.pathname.startsWith("/api/") &&
@@ -11,6 +13,71 @@ export default clerkMiddleware(async (auth, req) => {
     return Response.json({ error: "Sign in again." }, { status: 401 });
   }
 });
+
+// Amplify blocks query strings over 2 KiB. Clerk development instances can
+// return a full signed handshake even when the SDK requests a short nonce.
+// In preview builds, let the SDK consume that callback before it reaches the browser.
+const key = parsePublishableKey(process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY);
+
+export default async function proxy(req: NextRequest, event: NextFetchEvent) {
+  const response = await authenticate(req, event);
+  if (
+    process.env.NODE_ENV !== "production" ||
+    key?.instanceType !== "development" ||
+    !response
+  )
+    return response;
+
+  const location = response.headers.get("location");
+  if (!location) return response;
+  const handshake = new URL(location, req.url);
+  if (
+    handshake.origin !== `https://${key.frontendApi}` ||
+    handshake.pathname !== "/v1/client/handshake"
+  )
+    return response;
+
+  try {
+    // Only contact the configured Clerk host. Never follow a redirect or
+    // forward the incoming request's cookies or authorization header.
+    const result = await fetch(handshake, {
+      cache: "no-store",
+      redirect: "manual",
+      signal: AbortSignal.timeout(8000),
+    });
+    const callback = result.headers.get("location");
+    const destination = handshake.searchParams.get("redirect_url");
+    if (result.status === 307 && callback && destination) {
+      const returned = new URL(callback);
+      const url = new URL(destination);
+      const token = returned.searchParams.get("__clerk_handshake");
+      if (
+        token &&
+        returned.origin === url.origin &&
+        returned.pathname === url.pathname
+      ) {
+        // Clerk can reorder query parameters. Preserve the original request
+        // and take only the signed value from the upstream redirect.
+        url.searchParams.set("__clerk_handshake", token);
+        const verified = await authenticate(
+          new NextRequest(url, { headers: req.headers }),
+          event,
+        );
+        if (verified?.headers.get("location") === destination) {
+          for (const cookie of response.headers.getSetCookie())
+            verified.headers.append("set-cookie", cookie);
+          return verified;
+        }
+      }
+    }
+  } catch {
+    // Never include URLs or session material in errors.
+  }
+  return new Response("Sign-in is temporarily unavailable. Please try again.", {
+    status: 503,
+    headers: { "Cache-Control": "no-store" },
+  });
+}
 
 export const config = {
   matcher: [
