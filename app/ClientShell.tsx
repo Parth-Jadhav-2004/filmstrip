@@ -1,6 +1,18 @@
 "use client";
 import { useEffect, type ReactNode } from "react";
-export function ClientShell({ children }: { children: ReactNode }) {
+import { preconnect } from "react-dom";
+
+export function ClientShell({
+  children,
+  clerkHost,
+}: {
+  children: ReactNode;
+  clerkHost?: string;
+}) {
+  // Clerk's credentialed API requests use a separate connection from its
+  // anonymous script download. Start that connection during HTML parsing.
+  if (clerkHost)
+    preconnect("https://" + clerkHost, { crossOrigin: "use-credentials" });
   useEffect(() => {
     function sync(event: StorageEvent) {
       if (event.key === "filmstrip-signout") location.reload();

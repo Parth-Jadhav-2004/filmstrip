@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Production release order
+
+Push the release commit to GitHub `main` before deploying to AWS Amplify production. Verify that `origin/main` matches the local commit, then deploy that same revision from a clean working tree after preview passes and the user approves production. If the push or verification fails, stop before deploying.

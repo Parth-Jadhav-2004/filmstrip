@@ -6,13 +6,22 @@ import { Button } from "./ui/button";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
 import { ArrowRight, Eye, EyeOff } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useAuth, useSignIn, useSignUp } from "@clerk/nextjs";
 import { isClerkAPIResponseError } from "@clerk/nextjs/errors";
 import { useForm } from "react-hook-form";
 import { requestLibrary } from "./libraryClient";
 export function Welcome() {
   const mode = usePathname().slice(1).replace(/\/$/, "") as Mode;
+  const { isLoaded, isSignedIn } = useAuth();
+  const checkedSession = useRef(false);
+  useEffect(() => {
+    // A browser-cached page can bypass the proxy. Only handle the initial
+    // session here. A new sign-in must finish its own setup/recovery flow.
+    if (!isLoaded || checkedSession.current) return;
+    checkedSession.current = true;
+    if (isSignedIn) location.replace("/dashboard");
+  }, [isLoaded, isSignedIn]);
   return mode ? <Auth key={mode} mode={mode} /> : <Landing />;
 }
 function Landing() {
@@ -101,6 +110,8 @@ export function Auth({ mode }: { mode: Mode }) {
   const [step, setStep] = useState<Step>("start");
   const [resent, setResent] = useState(false);
   const [visible, show] = useState(false);
+  const [hydrated, setHydrated] = useState(false);
+  useEffect(() => setHydrated(true), []);
   const { register, handleSubmit, resetField } = useForm<{
     name: string;
     email: string;
@@ -152,6 +163,7 @@ export function Auth({ mode }: { mode: Mode }) {
 
   const submit = handleSubmit(({ name, email, password, code }) =>
     run(async () => {
+      if (!ready) return;
       setResent(false);
       if (step === "start") {
         if (login) {
@@ -317,7 +329,7 @@ export function Auth({ mode }: { mode: Mode }) {
               <div className="password">
                 <Input
                   id="password"
-                  disabled={!ready}
+                  disabled={!hydrated}
                   required
                   type={visible ? "text" : "password"}
                   autoComplete={login ? "current-password" : "new-password"}

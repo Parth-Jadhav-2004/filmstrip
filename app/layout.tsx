@@ -1,5 +1,4 @@
-import { ClerkProvider } from "@clerk/nextjs";
-import { shadcn } from "@clerk/ui/themes";
+import { parsePublishableKey } from "@clerk/shared/keys";
 import { ClientShell } from "./ClientShell";
 import "@fontsource-variable/geist";
 import "@fontsource/barlow-condensed/700.css";
@@ -21,19 +20,13 @@ export default function RootLayout({
 }: {
   children: React.ReactNode;
 }) {
+  const key = parsePublishableKey(
+    process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+  );
   return (
     <html lang="en" className="dark">
       <body>
-        <ClerkProvider
-          appearance={{ theme: shadcn }}
-          signInUrl="/login"
-          signUpUrl="/signup"
-          afterSignOutUrl="/login"
-          signInFallbackRedirectUrl="/dashboard"
-          signUpFallbackRedirectUrl="/onboarding/profile"
-        >
-          <ClientShell>{children}</ClientShell>
-        </ClerkProvider>
+        <ClientShell clerkHost={key?.frontendApi}>{children}</ClientShell>
       </body>
     </html>
   );

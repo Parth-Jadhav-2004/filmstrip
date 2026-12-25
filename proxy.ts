@@ -91,7 +91,30 @@ export default async function proxy(req: NextRequest, event: NextFetchEvent) {
 
 export const config = {
   matcher: [
-    "/((?!_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
+    // Amplify evaluates these before the CDN cache. Only the five static
+    // guest pages can skip compute, and only on a clean visit. Keep Clerk
+    // callbacks, session refreshes and authenticated redirects on the proxy.
+    "/((?!$|(?:login|signup|forgot-password|forgot-username)/?$|_next|[^?]*\\.(?:html?|css|js(?!on)|jpe?g|webp|png|gif|svg|ttf|woff2?|ico|csv|docx?|xlsx?|zip|webmanifest)).*)",
     "/(api|trpc)(.*)",
+    {
+      source: "/:guest(login|signup|forgot-password|forgot-username)?",
+      has: [{ type: "header", key: "cookie" }],
+    },
+    {
+      source: "/:guest(login|signup|forgot-password|forgot-username)?",
+      has: [{ type: "header", key: "authorization" }],
+    },
+    {
+      source: "/:guest(login|signup|forgot-password|forgot-username)?",
+      has: [{ type: "query", key: "__clerk_handshake" }],
+    },
+    {
+      source: "/:guest(login|signup|forgot-password|forgot-username)?",
+      has: [{ type: "query", key: "__clerk_handshake_nonce" }],
+    },
+    {
+      source: "/:guest(login|signup|forgot-password|forgot-username)?",
+      has: [{ type: "query", key: "__clerk_db_jwt" }],
+    },
   ],
 };
