@@ -43,6 +43,7 @@ const hooks = registerHooks({
 const { createCatalog, ProviderError } =
   await import("../app/api/catalog/cache.ts");
 const { GET } = await import("../app/api/catalog/route.ts");
+const { loadGallery } = await import("../app/diary.ts");
 hooks.deregister();
 const events = [];
 const log = console.info;
@@ -193,6 +194,29 @@ try {
   assert.equal(totals["429"], 1);
   assert.equal(totals.fallback, 1);
   assert.equal(totals.hit, 3);
+
+  // Reopening the monthly picker reuses public posters, never watch artwork.
+  const choices = new Map();
+  let opens = 0;
+  globalThis.fetch = async (url) => {
+    assert(url.endsWith("&postersOnly=1"));
+    if (++opens === 1) return Response.json({}, { status: 503 });
+    if (opens === 2) return Response.json({ posters: [] });
+    return Response.json(compact);
+  };
+  const watch = { id: "12", type: "movie", posters: ["original"] };
+  await assert.rejects(loadGallery(watch, choices));
+  assert.deepEqual((await loadGallery(watch, choices)).posters, watch.posters);
+  const [first, repeat] = await Promise.all([
+    loadGallery(watch, choices),
+    loadGallery({ ...watch, posters: ["repeat"] }, choices),
+  ]);
+  assert.deepEqual(first.posters, ["original", ...compact.posters]);
+  assert.deepEqual(repeat.posters, ["repeat", ...compact.posters]);
+  await loadGallery(watch, choices);
+  assert.equal(opens, 3);
+  await loadGallery({ ...watch, type: "tv" }, choices);
+  assert.equal(opens, 4);
   console.log(
     "Cache, gallery, cooldown, retry, stale results, fallback and telemetry passed",
   );
