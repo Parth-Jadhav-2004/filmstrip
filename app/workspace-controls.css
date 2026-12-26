@@ -166,6 +166,7 @@
 .filmLinks button,
 .diaryTools button,
 .artworkTitle button,
+.artworkActions button,
 .toolSections button {
   font-size: 13px;
   font-weight: 520;
@@ -207,10 +208,27 @@
 .artworkTitle h3 {
   margin-right: auto;
 }
-.studio .artworkTitle .upload {
+.studio :is(.artworkTitle, .artworkActions) .upload {
   color: #ffc86c;
   padding: 0 4px;
   margin: 0;
+}
+.artworkActions {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.studio .panel .viewArtwork {
+  flex: 1;
+  border-radius: 10px;
+  color: #eee;
+  background: #1c1c1c;
+  border: 1px solid #333;
+  gap: 8px;
+}
+.studio .panel .viewArtwork:hover {
+  background: #292929;
+  border-color: #494949;
 }
 .studio .panel .media {
   margin-top: -8px;
@@ -225,25 +243,16 @@
   border-color: #ffc86c;
 }
 .studio .panel .gallery {
-  display: flex;
-  position: relative;
-  padding: 4px;
-  margin-inline: -4px;
   gap: 10px;
-  overflow-x: auto;
-  scroll-snap-type: x proximity;
-  scroll-padding: 4px;
-  scrollbar-width: thin;
-  scrollbar-color: #535353 transparent;
+  margin-block: 4px;
 }
 .studio .panel .gallery button {
-  flex: none;
-  height: 80px;
-  scroll-snap-align: start;
+  width: 100%;
+  min-width: 0;
   background: #222;
 }
-.studio .panel .gallery.poster button {
-  height: 96px;
+.studio .panel .gallery:not(.poster) button {
+  aspect-ratio: 16 / 9;
 }
 .studio .panel .gallery.logo img {
   padding: 6px;
@@ -278,7 +287,7 @@
   line-height: 1.15;
   overflow: hidden;
 }
-@media (min-width: 861px) and (max-height: 759px) {
+@media (min-width: 861px) and (max-height: 799px) {
   .studio aside .panel[data-tool="Film"] {
     gap: 8px;
     padding: 14px 18px;
@@ -330,14 +339,21 @@
     grid-column: 1/-1;
     flex-direction: row;
   }
-  .studio .panel .artworkTitle {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    justify-content: space-between;
+  .studio .panel .gallery:not(.poster) {
+    flex-shrink: 1;
+    min-height: 44px;
+    grid-auto-rows: minmax(44px, 64px);
   }
-  .studio .panel .artworkTitle .upload {
-    margin-left: auto;
+  .studio .panel .gallery:not(.poster):has(> button:nth-child(4)) {
+    min-height: 98px;
+  }
+  .studio .panel .gallery:not(.poster) button {
+    aspect-ratio: auto;
+    min-height: 0;
+  }
+  .studio .panel .gallery:not(.poster) img {
+    position: absolute;
+    inset: 0;
   }
   .studio .panel .media {
     margin-top: 0;
@@ -348,7 +364,7 @@
       .search,
       .filmLinks button,
       .media button,
-      .artworkTitle button,
+      .artworkActions button,
       .segment button
     ) {
     min-height: 44px;
@@ -655,6 +671,10 @@
   html:not([data-keyboard])
     .studio[data-collapsed="false"]:has(.panel[data-tool="Style"]) {
     --tray: clamp(226px, calc(100% - 292px), 328px);
+  }
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(.panel .gallery) {
+    --tray: clamp(306px, calc(100% - 280px), 328px);
   }
   .studio aside .panel[data-tool="Film"] {
     gap: 2px;

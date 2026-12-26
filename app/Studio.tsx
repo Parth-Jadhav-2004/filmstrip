@@ -473,7 +473,7 @@ export default function Studio({
     setTab(next);
     selectSection("");
   }
-  const strip = useRef<HTMLDivElement>(null);
+  const templateStrip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!collapsed) panel.current?.scrollTo({ top: 0 });
@@ -1109,7 +1109,7 @@ export default function Studio({
         ? logo
         : m[mode];
   useEffect(() => {
-    const row = strip.current;
+    const row = templateStrip.current;
     if (!row || collapsed) return;
     const active = row.querySelector<HTMLElement>('[aria-pressed="true"]');
     if (!active) {
@@ -1121,7 +1121,7 @@ export default function Studio({
     if (item.left < bounds.left + 3 || item.right > bounds.right - 3)
       row.scrollLeft +=
         item.left - bounds.left - (bounds.width - item.width) / 2;
-  }, [mode, selectedArt, tab, collapsed, activeSection, mobile, s.template]);
+  }, [tab, collapsed, activeSection, mobile, s.template]);
   function gallery(all: boolean) {
     const items = list
       .map((url, index) => ({ url, index }))
@@ -1161,10 +1161,7 @@ export default function Studio({
             ]}
           />
         )}
-        <Box
-          ref={all ? undefined : strip}
-          className={"gallery " + mode + (all ? " expanded" : "")}
-        >
+        <Box className={"gallery " + mode + (all ? " expanded" : "")}>
           {visible.map(({ url, index }) => (
             <Button
               key={index}
@@ -1231,6 +1228,15 @@ export default function Studio({
       </Box>
     );
   if (!ready) return <Box className="boot">Filmstrip</Box>;
+  const artworkUpload = (
+    <UploadButton
+      className="upload"
+      accept="image/jpeg,image/png,image/webp"
+      onFile={upload}
+    >
+      Upload
+    </UploadButton>
+  );
   const exportPreview = (
     <canvas
       ref={paintPreview}
@@ -1288,7 +1294,7 @@ export default function Studio({
   );
   const templateOptions = (all: boolean) => (
     <div
-      ref={all ? undefined : strip}
+      ref={all ? undefined : templateStrip}
       className={all ? "templatePicker" : "layouts templateStrip"}
     >
       {templates.map((t) => (
@@ -1721,32 +1727,12 @@ export default function Studio({
               {shown("Diary") && diaryActions}
               {shown("Artwork") && (
                 <>
-                  <Box className="row artworkTitle">
-                    {!mobile && <Title order={3}>Artwork</Title>}
-                    {list.length > 0 && (
-                      <Button
-                        aria-label={
-                          "View all " +
-                          list.length +
-                          " " +
-                          media[mode].toLowerCase()
-                        }
-                        onClick={() => {
-                          filterBy("all");
-                          open("gallery");
-                        }}
-                      >
-                        View all ({list.length})
-                      </Button>
-                    )}
-                    <UploadButton
-                      className="upload"
-                      accept="image/jpeg,image/png,image/webp"
-                      onFile={upload}
-                    >
-                      Upload
-                    </UploadButton>
-                  </Box>
+                  {!mobile && (
+                    <Box className="row artworkTitle">
+                      <Title order={3}>Artwork</Title>
+                      {artworkUpload}
+                    </Box>
+                  )}
                   {!p.grid && (
                     <Box className="media">
                       {(Object.keys(media) as Media[]).map((k) => (
@@ -1771,7 +1757,25 @@ export default function Studio({
                       Use title text
                     </Button>
                   )}
-                  {gallery(false)}
+                  {list.length > 0 && gallery(false)}
+                  {(list.length > 0 || mobile) && (
+                    <div className="artworkActions">
+                      {list.length > 0 && (
+                        <Button
+                          className="viewArtwork"
+                          aria-label={`View all ${list.length} ${media[mode].toLowerCase()}`}
+                          onClick={() => {
+                            filterBy("all");
+                            open("gallery");
+                          }}
+                        >
+                          <Grid2X2 />
+                          View all ({list.length})
+                        </Button>
+                      )}
+                      {mobile && artworkUpload}
+                    </div>
+                  )}
                   {canLoadArt && (
                     <Button
                       className="all"
@@ -1784,7 +1788,7 @@ export default function Studio({
                   {!list.length && !canLoadArt && (
                     <Text className="hint">
                       No {media[mode].toLowerCase()} available. Upload your own
-                      image above.
+                      image.
                     </Text>
                   )}
                 </>

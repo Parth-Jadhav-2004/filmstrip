@@ -27,6 +27,22 @@ const title = page.getByRole("textbox", { name: "Title", exact: true });
 const saved = () => page.locator(".saved[title='Saved locally']").waitFor();
 const visit = (path) =>
   page.goto(base + path, { waitUntil: "domcontentloaded" });
+async function checkArtworkGrid() {
+  const gallery = page.locator("aside .gallery");
+  await gallery.waitFor();
+  const tiles = await gallery
+    .getByRole("button")
+    .evaluateAll((buttons) =>
+      buttons.map((button) => button.getBoundingClientRect().toJSON()),
+    );
+  assert.equal(tiles.length, 6);
+  assert.equal(tiles[0].top, tiles[2].top);
+  assert(tiles[3].top > tiles[0].bottom);
+  assert.equal(tiles[3].top, tiles[5].top);
+  assert(await gallery.evaluate((el) => el.scrollWidth <= el.clientWidth));
+  const viewAll = await button("View all 9 backdrops").boundingBox();
+  assert(viewAll.y > tiles[5].bottom, "View all should follow both rows");
+}
 async function accountPrompt(action, heading) {
   const trigger = button(action);
   await trigger.click();
@@ -97,6 +113,7 @@ try {
   await dialog.getByLabel("Film or series title").fill("Blade Runner");
   await dialog.getByText(demo.title, { exact: true }).first().click();
   await page.locator("canvas").first().waitFor();
+  await checkArtworkGrid();
   await click("Text");
   await title.fill("Local edit");
   await saved();
@@ -220,6 +237,7 @@ try {
   }
   await click("Film");
   await click("Artwork");
+  await checkArtworkGrid();
   await click("View all 9 backdrops");
   await dialog
     .getByRole("button", { name: "Backdrops 8", exact: true })
