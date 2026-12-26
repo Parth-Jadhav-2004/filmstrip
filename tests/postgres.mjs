@@ -127,6 +127,9 @@ try {
   const original = await call(draft);
   assert.equal((await call()).drafts.length, 1);
   assert.equal((await call()).projects.length, 1);
+  const copies = await call({ action: "list", copiesOnly: true });
+  assert.deepEqual(copies.projects, (await call()).projects);
+  assert.deepEqual(copies.drafts, []);
   const recent = await recentProjects("clerk/user_sample");
   assert.deepEqual(recent.drafts, (await call()).drafts);
   assert.deepEqual(recent.projects, (await call()).projects);

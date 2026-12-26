@@ -109,7 +109,10 @@ async function handle(req: NextRequest) {
       {
         name: profile.display,
         letterboxd: profile.handle,
-        ...(await listProjects(owner)),
+        ...(await listProjects(
+          owner,
+          data.copiesOnly === true ? "copies" : "all",
+        )),
         hosted,
       },
       { headers: { "Cache-Control": "private, no-store" } },

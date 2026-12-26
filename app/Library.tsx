@@ -153,7 +153,11 @@ export function Library({
     };
   }, [showCopies, owner]);
   async function refresh() {
-    const info: Account = await requestLibrary();
+    const info: Account = await requestLibrary({
+      action: "list",
+      owner,
+      copiesOnly: true,
+    });
 
     setAccount(info);
   }
