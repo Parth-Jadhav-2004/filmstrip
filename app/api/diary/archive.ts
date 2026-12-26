@@ -59,7 +59,9 @@ export async function saveDiary(
    ON CONFLICT(owner) DO UPDATE SET handle=excluded.handle,completed=excluded.completed`,
       args: [Date.now(), handle],
     });
-  if (statements.length) await db.batch(statements);
+  // A single upsert is already atomic. Keep chunks and sync markers together.
+  if (statements.length === 1) await db.execute(statements[0]);
+  else if (statements.length > 1) await db.batch(statements);
 }
 export async function readArchive(
   db: Database,
