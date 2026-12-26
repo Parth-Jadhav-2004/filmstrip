@@ -122,6 +122,7 @@ export function Library({
     [batch, start] = useState<Saved[]>([]);
   const [pending, confirm] = useState("");
   const [manage, setManage] = useState(false);
+  const showSaveOnly = !!stage && saveOnly && !manage;
   const [created, setCreated] = useState(false);
   const [editing, edit] = useState(""),
     [newName, rename] = useState("");
@@ -142,8 +143,9 @@ export function Library({
     }
   }
   useEffect(() => {
+    if (showSaveOnly) return;
     reload().catch(() => say("Local storage unavailable"));
-  }, []);
+  }, [showSaveOnly, owner]);
   async function refresh() {
     const info: Account = await requestLibrary();
 
@@ -151,7 +153,7 @@ export function Library({
   }
   async function saveCopy(item: Saved) {
     await saveLocal(owner, item.id, false, item);
-    await reload();
+    if (!showSaveOnly) await reload();
     say("Saved locally");
     try {
       await syncItem(owner, item.id, false);
@@ -188,7 +190,7 @@ export function Library({
       </Button>
     );
   }
-  if (stage && saveOnly && !manage) {
+  if (showSaveOnly) {
     return (
       <Modal title={created ? "Copy saved" : "Save a copy"} close={close}>
         {created ? (
