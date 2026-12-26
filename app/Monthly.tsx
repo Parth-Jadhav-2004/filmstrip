@@ -52,20 +52,18 @@ function png(canvas: HTMLCanvasElement) {
 }
 
 export default function Monthly({
-  defaultCredit,
   handle,
   initial,
   pending,
   close,
 }: {
-  defaultCredit?: string;
   handle: string;
   initial?: MonthLog;
   pending?: () => Promise<MonthLog> | undefined;
   close: () => void;
 }) {
   const [user, setUser] = useState(handle),
-    [credit, setCredit] = useState(defaultCredit ?? handle);
+    [credit, setCredit] = useState(initial?.user ?? handle);
   const [log, setLog] = useState(initial);
   const [request, fetchMonth] = useState<{
     user: string;
@@ -240,7 +238,7 @@ export default function Monthly({
         editPoster(null);
         turn(0);
         setLog(result);
-        if (!request.month) setCredit(defaultCredit ?? result.user);
+        if (!request.month) setCredit(result.user);
       })
       .catch((e) => {
         if (!controller.signal.aborted) fail(e.message);
@@ -638,7 +636,7 @@ export default function Monthly({
                   ))}
                 </Box>
                 <TextInput
-                  label="Credit"
+                  label="Username"
                   value={credit}
                   disabled={saving}
                   placeholder="Optional"

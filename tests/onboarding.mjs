@@ -148,6 +148,12 @@ try {
   await click("Confirm profile");
   await page.getByText("Letterboxd · @filmtest").waitFor();
   await click("Profile");
+  const linkedUsername = page.getByRole("textbox", {
+    name: "Username",
+    exact: true,
+  });
+  assert.equal(await linkedUsername.inputValue(), "@filmtest");
+  assert.equal(await linkedUsername.isEditable(), false);
   await click("Sign out");
   await page.waitForURL("**/login", { timeout: 8000 });
   await checkCredentialsForm();

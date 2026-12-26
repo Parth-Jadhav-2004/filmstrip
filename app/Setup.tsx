@@ -19,7 +19,7 @@ import {
 } from "./kit";
 import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
 import { navigate, warmEditor } from "./navigation";
-import { type Member, steps, compose, looks } from "./profile";
+import { type Member, steps, compose, designUsername, looks } from "./profile";
 import { type Project, type Film, art, demo, sizes } from "./model";
 import { enrich, getDiary } from "./diary";
 import { requestLibrary } from "./libraryClient";
@@ -212,7 +212,7 @@ export function Setup({
     return run(async () => {
       if (onboarding && index < 3) {
         if (index === 0 && !identity.safeParse(m).success)
-          throw Error("Check your display name, credit and photo.");
+          throw Error("Check your display name, username and photo.");
         return onboarding.advance(m);
       }
       if (onboarding) {
@@ -275,13 +275,17 @@ export function Setup({
         />
       </Label>
       <Label className="field">
-        Poster credit
+        Username
         <Input
+          autoCapitalize="none"
+          placeholder="@username"
           maxLength={48}
-          value={m.credit}
+          readOnly={!!member.handle}
+          value={member.handle ? designUsername(member) : m.credit}
           onChange={(e) => patch({ credit: e.target.value })}
         />
       </Label>
+      {member.handle && <p>New designs use your linked Letterboxd username.</p>}
     </div>
   );
   const diary = (

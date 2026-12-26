@@ -12,14 +12,18 @@ const bundle = buildSync({
       import { createRoot } from "react-dom/client";
       import Poster from "./app/Poster";
       import { start, demo } from "./app/model";
+      import { compose, defaults } from "./app/profile";
       const root = createRoot(document.querySelector("main"));
       const stageRef = { current: null };
-      window.render = ({template, film, grid}) => {
+      window.render = ({template, film, grid, member}) => {
         window.note = null;
         const films = grid
           ? demo.posters.slice(0, 4).map(poster => ({...demo, poster}))
           : [{...demo, ...film}];
-        const project = {...start, grid, films, style: {...start.style, template}};
+        const project = member
+          ? compose({...defaults("studio"), ...member}, films[0], template)
+          : {...start, grid, films, style: {...start.style, template}};
+        if (grid) Object.assign(project, {grid, films});
         root.render(<Poster project={project} stageRef={stageRef}
           change={() => {}} onState={note => window.note = note} />);
       };
@@ -108,6 +112,32 @@ try {
   assert.equal(
     (await ready()).filter((path) => path.startsWith("/film/p")).length,
     4,
+  );
+  async function username(props) {
+    await page.evaluate((props) => window.render(props), props);
+    await ready();
+    return page.evaluate(() =>
+      window.Konva.stages[0].findOne("#credit").findOne("Text").text(),
+    );
+  }
+  const member = { handle: "diary_name", credit: "@studio" };
+  assert.equal(await username({ template: "Premiere", member }), "@diary_name");
+  assert.equal(
+    await username({ template: "Cinema", grid: true, member }),
+    "@diary_name",
+  );
+  assert.equal(
+    await username({ template: "Cinema", member: { handle: "" } }),
+    "@studio",
+  );
+  // Existing designs retain their saved username and original layout.
+  assert.equal(
+    await username({ template: "Premiere", film: { user: "@custom" } }),
+    "letterboxd.com/custom",
+  );
+  assert.equal(
+    await username({ template: "Cinema", film: { user: "@custom" } }),
+    "@custom",
   );
   console.log(
     "Artwork readiness, layout switches, fallback, logos and grid passed",

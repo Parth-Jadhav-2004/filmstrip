@@ -157,7 +157,7 @@ try {
       return calls;
     };
   });
-  await dialog.getByLabel("Credit").fill("New credit");
+  await dialog.getByLabel("Username", { exact: true }).fill("new_username");
   const png = await download("Download PNG");
   assert(!original.equals(png));
   assert.equal(await monthFormats.evaluate((stop) => stop()), 0);

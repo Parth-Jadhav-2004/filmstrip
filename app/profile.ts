@@ -32,15 +32,23 @@ export function defaults(name: string) {
     kind: "Poster",
   };
 }
+// Existing accounts store their unlinked username in the original credit field.
+// Only new designs inherit the linked handle. Restored projects own their text.
+export function designUsername(m: Pick<Member, "handle" | "credit">) {
+  const name = (m.handle || m.credit).trim().replace(/^@/, "");
+  return name ? "@" + name : "";
+}
 export function compose(
   m: Member,
   film: Film,
   template: Style["template"] = looks[m.look],
 ): Project {
+  const username = designUsername(m);
   return {
     ...start,
-    credit: m.credit,
-    films: [{ ...film, user: m.credit }, blank, blank, blank],
+    usernameOnly: true,
+    credit: username,
+    films: [{ ...film, user: username }, blank, blank, blank],
     style: { ...templateStyle(start.style, template), size: m.format },
   };
 }

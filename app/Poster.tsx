@@ -508,7 +508,9 @@ export default function Poster({
   const markH = premiere && footer ? 16 : 28;
   const markWidth = mark ? (markH * mark.width) / mark.height : 0;
   const credit =
-    premiere && footer ? "letterboxd.com/" + footer.replace(/^@/, "") : "";
+    premiere && footer
+      ? (p.usernameOnly ? "@" : "letterboxd.com/") + footer.replace(/^@/, "")
+      : "";
   const creditFont = face("credit", mono);
   const creditSize = fit(credit, creditFont, 25, tw - markWidth - 8);
   measure.font = creditSize + 'px "' + creditFont + '"';

@@ -1001,11 +1001,7 @@ export default function Home({
         />
       )}
       {path === "monthly" && (
-        <Monthly
-          handle={m.handle}
-          defaultCredit={m.credit}
-          close={() => navigate("/dashboard")}
-        />
+        <Monthly handle={m.handle} close={() => navigate("/dashboard")} />
       )}
     </div>
   );

@@ -17,7 +17,7 @@ import {
 import { SectionLink, navigate, clientScreen } from "./navigation";
 import { createDiary, enrich, loadGallery } from "./diary";
 import { CalendarDays, UserRound, LoaderCircle } from "lucide-react";
-import { compose, type Member } from "./profile";
+import { compose, designUsername, type Member } from "./profile";
 import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
 import { demo, thumbnail } from "./model";
 import { Library } from "./Library";
@@ -584,7 +584,7 @@ export default function Studio({
         grid: "Film grid",
         heading: "Heading",
         header: "Subheading",
-        credit: "Credit",
+        credit: "Username",
       }
     : {
         ...(usesPoster(s.template) && m.poster ? { poster: "Poster" } : {}),
@@ -594,7 +594,7 @@ export default function Studio({
         badges: "Date & badges",
         review: "Review",
         ...(!premiere && { header: "Top label" }),
-        credit: "Credit",
+        credit: "Username",
       };
   const editingLayers = tab === "Layers" && !collapsed;
   const current = editingLayers && part && layers[part] ? part : undefined;
@@ -606,6 +606,7 @@ export default function Studio({
   const video = format === "webm",
     out = resolution(size[0], size[1], video ? "0" : edge);
   const handle = member.handle;
+  const username = designUsername(member);
   const [suggestion, recommend] = useState<MonthLog>();
   const pendingStory = useRef<{
     user: string;
@@ -659,9 +660,10 @@ export default function Studio({
       if (id !== latestId.current) return;
       change({
         grid: false,
-        films: [{ ...movie, user: member.credit }, blank, blank, blank],
+        films: [{ ...movie, user: username }, blank, blank, blank],
         gridBackground: undefined,
-        credit: member.credit,
+        credit: username,
+        usernameOnly: true,
         style: premiere
           ? { ...s, ...positions }
           : {
@@ -897,7 +899,8 @@ export default function Studio({
         grid: true,
         films,
         heading: label || "Recent watches",
-        credit: member.credit,
+        credit: username,
+        usernameOnly: true,
         style: { ...s, ...positions },
       });
       focusSlot(0);
@@ -905,7 +908,7 @@ export default function Studio({
     } else {
       change({
         films: p.films.map((f, i) =>
-          i === idx ? { ...films[0], user: member.credit } : f,
+          i === idx ? { ...films[0], user: username } : f,
         ),
         style: { ...s, ...positions },
       });
@@ -1955,7 +1958,7 @@ export default function Studio({
                   {(["heading", "subheading", "credit"] as const).map((k) => (
                     <TextInput
                       key={k}
-                      label={k}
+                      label={k === "credit" ? "Username" : k}
                       value={p[k]}
                       onChange={(e) => change({ [k]: e.target.value }, true)}
                     />
@@ -2008,7 +2011,13 @@ export default function Studio({
                   .map((k) => (
                     <Checkbox
                       key={k}
-                      label={k === "badges" ? "Like & rewatch" : k}
+                      label={
+                        k === "badges"
+                          ? "Like & rewatch"
+                          : k === "credit"
+                            ? "Username"
+                            : k
+                      }
                       checked={
                         premiere && k === "runtime"
                           ? !!s.premiereRuntime
@@ -2028,7 +2037,6 @@ export default function Studio({
       </Box>
       {modal === "monthly" && (
         <Monthly
-          defaultCredit={member.credit}
           key={handle}
           handle={handle}
           initial={recommended}

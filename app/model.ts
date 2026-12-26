@@ -203,6 +203,8 @@ export type Project = {
   heading: string;
   subheading: string;
   gridBackground?: string;
+  // Older Premiere layouts printed a profile URL. Keep their exports intact.
+  usernameOnly?: true;
   credit: string;
 };
 export const start: Project = {
