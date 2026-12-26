@@ -6,7 +6,7 @@ import { GET as monthly } from "../app/api/monthly/route.ts";
 import { readArchive, saveDiary } from "../app/api/diary/archive.ts";
 
 export async function testArchive(db, call, identity) {
-  async function archive(requested, expectedReads) {
+  async function archive(requested, preferred = "2025-12") {
     let reads = 0;
     const counted = {
       execute(statement) {
@@ -19,9 +19,9 @@ export async function testArchive(db, call, identity) {
       "clerk/user_sample",
       "Cinema",
       requested,
-      "2025-12",
+      preferred,
     );
-    assert.equal(reads, expectedReads);
+    assert.equal(reads, 1);
     return result;
   }
   const originalFetch = globalThis.fetch;
@@ -64,8 +64,14 @@ export async function testArchive(db, call, identity) {
   try {
     assert.equal((await sync(new Request(endpoint))).status, 401);
     assert.equal(feeds, 0);
+    assert.deepEqual(await archive(""), {
+      films: [],
+      months: [],
+      month: "",
+      lastDaily: 0,
+    });
     await saveDiary(db, "Cinema", []);
-    const empty = await archive("", 1);
+    const empty = await archive("");
     assert.equal(empty.month, "");
     assert.deepEqual(empty.films, []);
     assert(empty.lastDaily > 0);
@@ -99,8 +105,12 @@ export async function testArchive(db, call, identity) {
     assert(log.films.every((x) => !x.review));
     assert(log.lastDaily > 0);
     assert.deepEqual(log.months, ["2026-01", "2025-12"]);
-    assert.deepEqual((await archive("", 2)).films, log.films);
-    const missing = await archive("2024-01", 1);
+    assert.deepEqual((await archive("")).films, log.films);
+    const latest = await archive("", "2024-01");
+    assert.equal(latest.month, "2026-01");
+    assert.equal(latest.films.length, 1);
+    assert.deepEqual(await archive("2026-01"), latest);
+    const missing = await archive("2024-01");
     assert.equal(missing.month, "2024-01");
     assert.deepEqual(missing.films, []);
     assert.deepEqual(missing.months, log.months);
