@@ -1,5 +1,5 @@
 "use client";
-import { memo, useCallback, useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useRef, useState, useMemo } from "react";
 import {
   Anchor,
   Box,
@@ -43,7 +43,6 @@ import {
 import { type Film, fonts, art } from "./model";
 import { Util } from "konva/lib/Util";
 
-const MonthSelect = memo(Select);
 const empty: Film[] = [];
 type Images = Awaited<ReturnType<typeof artwork>>;
 function png(canvas: HTMLCanvasElement) {
@@ -129,7 +128,7 @@ export default function Monthly({
   });
   const monthOptions = useMemo(() => {
     if (!log) return [];
-    const values = new Set([month, ...log.months, ...visited]);
+    const values = new Set([month, ...(log.months || []), ...visited]);
     for (let i = 0; i < 24; i++) {
       values.add(adjacent(currentMonth, -i));
       values.add(adjacent(month, -i));
@@ -251,12 +250,23 @@ export default function Monthly({
       });
     return () => controller.abort();
   }, [request]);
-  const navigate = useCallback(
-    (value: string) => {
-      if (log && value && value !== month)
-        fetchMonth({ user: log.user, month: value });
-    },
-    [log, month],
+  function navigate(value: string) {
+    if (log) fetchMonth({ user: log.user, month: value });
+  }
+  const monthSelect = useMemo(
+    () => (
+      <Select
+        aria-label="Month"
+        disabled={saving || decoding}
+        value={month}
+        data={monthOptions}
+        onChange={(value) => {
+          if (log && value && value !== month)
+            fetchMonth({ user: log.user, month: value });
+        }}
+      />
+    ),
+    [log, month, monthOptions, saving, decoding],
   );
   useEffect(
     () => () => {
@@ -401,13 +411,7 @@ export default function Monthly({
         >
           <ChevronLeft />
         </Button>
-        <MonthSelect
-          aria-label="Month"
-          disabled={saving || decoding}
-          value={month}
-          data={monthOptions}
-          onChange={navigate}
-        />
+        {monthSelect}
         <Button
           className="icon"
           aria-label="Next month"
@@ -420,7 +424,7 @@ export default function Monthly({
           className="icon"
           aria-label="Refresh"
           disabled={saving || decoding}
-          onClick={() => fetchMonth({ user: log.user, month })}
+          onClick={() => navigate(month)}
         >
           <RefreshCw />
         </Button>
