@@ -76,6 +76,9 @@ try {
       assert(rail.x >= big.x + big.width && big.height > height - 115);
     }
     if (width === 320) {
+      await click("Preview");
+      await page.getByAltText("Full poster preview").waitFor();
+      await click("Close");
       await click("Project options");
       await click("Preview");
       await page.getByAltText("Full poster preview").waitFor();
@@ -100,6 +103,22 @@ try {
     await click("Layers");
     await click("Done");
     await click("Film");
+    if (width === 320) {
+      await click("Film details");
+      await page.waitForFunction(
+        () => document.querySelector(".panel").scrollTop > 0,
+      );
+      await click("Fix match and keep review");
+      await page.getByRole("dialog").waitFor();
+      await click("Close");
+      await click("Done");
+      await click("Film");
+      await page
+        .getByRole("button", { name: "Change film", exact: true })
+        .tap();
+      await page.getByRole("dialog").waitFor();
+      await click("Close");
+    }
     if (width > height) {
       const client = await page.context().newCDPSession(page);
       const swipe = async (target) => {
@@ -216,6 +235,9 @@ try {
   page.on("download", (file) => downloads.push(file.suggestedFilename()));
   const editorUrl = page.url();
   await click("Export");
+  await click("Full preview");
+  await dialog.getByAltText("Full poster preview").waitFor();
+  await dialog.getByRole("button", { name: "Export", exact: true }).tap();
   const share = action("Save or share");
   await share.waitFor();
   assert(
@@ -289,6 +311,44 @@ try {
   await page.goto(base + "/dashboard");
   await page.getByRole("heading", { name: "Continue editing" }).waitFor();
   await shot("dashboard");
+  await page.setViewportSize({ width: 320, height: 568 });
+  const choose = page.getByRole("button", { name: "Choose a film" });
+  await choose.waitFor();
+  assert(
+    await choose.evaluate(
+      (button) => button.getBoundingClientRect().bottom <= innerHeight,
+    ),
+  );
+  const deck = page.locator(".deckStage");
+  const name = page.locator(".deckControls strong");
+  const first = await name.innerText();
+  const box = await deck.boundingBox();
+  const client = await page.context().newCDPSession(page);
+  const y = box.y + box.height / 2;
+  for (const [type, x] of [
+    ["touchStart", 200],
+    ["touchMove", 160],
+    ["touchMove", 85],
+    ["touchEnd", 0],
+  ]) {
+    await client.send("Input.dispatchTouchEvent", {
+      type,
+      touchPoints: x ? [{ x, y }] : [],
+    });
+  }
+  await client.detach();
+  await page.waitForFunction(
+    (start) =>
+      document.querySelector(".deckControls strong")?.innerText !== start,
+    first,
+  );
+  await click("Previous style");
+  await page.waitForFunction(
+    (start) =>
+      document.querySelector(".deckControls strong")?.innerText === start,
+    first,
+  );
+  await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole("link", { name: "Create", exact: true }).tap();
   await click("Poster");
   await page.getByRole("dialog").waitFor();

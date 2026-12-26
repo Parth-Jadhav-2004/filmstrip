@@ -84,7 +84,10 @@ export function Prints({ compact = false }: { compact?: boolean }) {
             <ArrowLeft />
           </Button>
           <span aria-live="polite">
-            {prints[pos][2]}
+            <span className="printStyle">{prints[pos][2]}</span>
+            <span className="printSubject">
+              {["Desert", "Monochrome", "Type study"][pos]}
+            </span>
             <small>{pos + 1} / 3</small>
           </span>
           <Button

@@ -12,6 +12,7 @@ import "./studio.css";
 import "./mobile.css";
 import "./mobile-account.css";
 import "./mobile-tools.css";
+import "./gallery.css";
 export const metadata = {
   title: "Filmstrip — Poster Studio",
   description:

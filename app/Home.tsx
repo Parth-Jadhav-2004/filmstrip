@@ -15,6 +15,7 @@ import { Button } from "./ui/button";
 import { Skeleton } from "./ui/skeleton";
 import {
   ArrowUpRight,
+  ArrowLeft,
   BookOpen,
   ChevronRight,
   Pencil,
@@ -106,6 +107,108 @@ function Templates({
           </Button>
         ))}
       </div>
+    </section>
+  );
+}
+
+// The center print is the starting point for both real and sample films.
+function PosterDeck({
+  member,
+  choose,
+  sample,
+}: {
+  member: Member;
+  choose: (template: Style["template"]) => void;
+  sample: (template: Style["template"]) => void;
+}) {
+  const initial = looks[member.look];
+  const list = [initial, ...templates.filter((t) => t !== initial)];
+  const [index, setIndex] = useState(0);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const current = list[index];
+  const shift = (n: number) =>
+    setIndex((i) => (i + n + list.length) % list.length);
+  return (
+    <section className="posterDeck" aria-label="Choose a poster style">
+      <div className="deckHeading">
+        <h1>New poster</h1>
+        <span>
+          Template {index + 1} of {list.length}
+        </span>
+      </div>
+      <div
+        className="deckStage"
+        onTouchStart={(event) => {
+          const point = event.touches[0];
+          start.current =
+            event.touches.length === 1
+              ? { x: point.clientX, y: point.clientY }
+              : null;
+        }}
+        onTouchCancel={() => {
+          start.current = null;
+        }}
+        onTouchEnd={(event) => {
+          if (!start.current) return;
+          const point = event.changedTouches[0];
+          const dx = point.clientX - start.current.x;
+          if (
+            Math.abs(dx) >
+            Math.max(35, Math.abs(point.clientY - start.current.y))
+          )
+            shift(dx < 0 ? 1 : -1);
+          start.current = null;
+        }}
+      >
+        {[-1, 0, 1].map((offset) => {
+          const name = list[(index + offset + list.length) % list.length];
+          return (
+            <button
+              type="button"
+              key={name}
+              data-offset={offset}
+              aria-label={offset ? "Show " + name : "Use " + name + " template"}
+              onClick={() => (offset ? shift(offset) : choose(current))}
+            >
+              <img
+                loading="lazy"
+                className={name === "Premiere" ? "premiereSample" : undefined}
+                alt=""
+                src={"/templates/" + name.toLowerCase() + ".webp"}
+              />
+            </button>
+          );
+        })}
+      </div>
+      <div className="deckControls">
+        <button
+          type="button"
+          aria-label="Previous style"
+          onClick={() => shift(-1)}
+        >
+          <ArrowLeft />
+        </button>
+        <strong aria-live="polite">{current}</strong>
+        <button type="button" aria-label="Next style" onClick={() => shift(1)}>
+          <ArrowRight />
+        </button>
+      </div>
+      <button
+        type="button"
+        className="chooseFilm"
+        onClick={() => choose(current)}
+      >
+        <Search /> Choose a film
+      </button>
+      <button
+        type="button"
+        className="trySample"
+        onClick={() => sample(current)}
+        onPointerEnter={warmEditor}
+        onFocus={warmEditor}
+      >
+        <Pencil /> Edit sample poster
+      </button>
     </section>
   );
 }
@@ -264,6 +367,7 @@ export default function Home({
           variant="ghost"
           className={"formatCard format" + i}
           aria-label={kind}
+          data-preferred={m.kind === kind}
           style={{ order: m.kind === kind ? -1 : i }}
           onClick={() => {
             select(looks[m.look]);
@@ -387,7 +491,7 @@ export default function Home({
                     })}
                   </small>
                   <span className="resume">
-                    <Pencil /> Edit poster
+                    <Pencil /> Edit
                   </span>
                 </Button>
                 {library && !copies && (
@@ -496,6 +600,16 @@ export default function Home({
           </div>
         )}
         {error}
+        {dash && (
+          <PosterDeck
+            member={m}
+            choose={(t) => {
+              select(t);
+              open("single");
+            }}
+            sample={(t) => run(() => launch(m, compose(m, demo, t)))}
+          />
+        )}
         {busy && (
           <p role="status">
             {deleting ? "Deleting draft…" : "Preparing your project…"}

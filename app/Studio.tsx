@@ -31,7 +31,8 @@ import { get, set } from "idb-keyval";
 import {
   Layers,
   FolderOpen,
-  House,
+  ArrowLeft,
+  ChevronDown,
   CloudCheck,
   CircleAlert,
   Film as FilmIcon,
@@ -204,6 +205,7 @@ function Workspace({
   note,
   setNote,
   preview,
+  historyActions,
   finish,
 }: {
   active?: Part;
@@ -214,6 +216,7 @@ function Workspace({
   note: string;
   setNote: (v: string) => void;
   preview: () => void;
+  historyActions?: React.ReactNode;
   finish?: () => void;
 }) {
   const [w, h] = sizes[p.style.size],
@@ -276,6 +279,9 @@ function Workspace({
         >
           <Scan /> <Box component="span">Safe zones</Box>
         </Button>
+        {historyActions && (
+          <div className="canvasActions">{historyActions}</div>
+        )}
         {finish && (
           <Button
             className="subtle finishTool"
@@ -427,6 +433,18 @@ export default function Studio({
     idx = p.grid ? slot : 0,
     m = p.films[idx],
     size = sizes[s.size];
+  const filmDetails = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!collapsed) panel.current?.scrollTo({ top: 0 });
+  }, [collapsed]);
+  const selectedStyle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    selectedStyle.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [s.template, collapsed, mobile, p.grid]);
   const [loadingArt, setLoadingArt] = useState(false);
   const premiere = !p.grid && s.template === "Premiere";
   const logo = filmLogo(m, s.template);
@@ -1135,6 +1153,28 @@ export default function Studio({
       </Box>
     </>
   );
+  const historyActions = (
+    <>
+      <Button
+        className="icon historyAction"
+        aria-label="Undo"
+        disabled={!past.current.length}
+        onClick={() => history()}
+      >
+        <Undo2 />
+        {mobile && <span>Undo</span>}
+      </Button>
+      <Button
+        className="icon historyAction"
+        aria-label="Redo"
+        disabled={!future.current.length}
+        onClick={() => history(true)}
+      >
+        <Redo2 />
+        {mobile && <span>Redo</span>}
+      </Button>
+    </>
+  );
   return (
     <Box className="studio" data-collapsed={collapsed}>
       <Box component="header" className="topbar">
@@ -1148,7 +1188,7 @@ export default function Studio({
           className="brand"
         >
           {mobile ? (
-            <House />
+            <ArrowLeft />
           ) : (
             <>
               <Image src="/filmstrip.svg" alt="" width={30} height={28} />
@@ -1194,24 +1234,7 @@ export default function Studio({
             </>
           )}
         </Box>
-        <Button
-          className="icon"
-          aria-label="Undo"
-          disabled={!past.current.length}
-          onClick={() => history()}
-        >
-          <Undo2 />
-          {mobile && <span>Undo</span>}
-        </Button>
-        <Button
-          className="icon"
-          aria-label="Redo"
-          disabled={!future.current.length}
-          onClick={() => history(true)}
-        >
-          <Redo2 />
-          {mobile && <span>Redo</span>}
-        </Button>
+        {historyActions}
         <Button
           aria-label="Project options"
           className="icon"
@@ -1240,12 +1263,38 @@ export default function Studio({
         p={p}
         stage={stage}
         patch={patch}
+        historyActions={mobile ? historyActions : undefined}
         finish={mobile && !collapsed ? () => collapse(true) : undefined}
         preview={() => preview("preview")}
         note={artworkNote}
         setNote={setNote}
       />
       <Box component="aside">
+        {mobile && collapsed && !p.grid && (
+          <div
+            className="styleStrip"
+            role="group"
+            aria-label="Quick poster styles"
+          >
+            {templates.map((t) => (
+              <Button
+                key={t}
+                ref={s.template === t ? selectedStyle : undefined}
+                aria-pressed={s.template === t}
+                onClick={() => {
+                  if (s.template !== t) patch(templateStyle(s, t));
+                }}
+              >
+                <img
+                  loading="lazy"
+                  alt=""
+                  src={"/templates/" + t.toLowerCase() + ".webp"}
+                />
+                {t}
+              </Button>
+            ))}
+          </div>
+        )}
         <Box component="nav" aria-label="Editor tools">
           {(Object.keys(tabs) as Tab[]).map((key) => {
             if (mobile && key === "Layout") return null;
@@ -1267,7 +1316,7 @@ export default function Studio({
             );
           })}
         </Box>
-        <Box className="panel" key={tab}>
+        <Box className="panel" key={tab} ref={panel}>
           {mobile && (tab === "Style" || tab === "Layout") && (
             <Box className="segment">
               {(["Style", "Layout"] as const).map((t) => (
@@ -1332,13 +1381,34 @@ export default function Studio({
                   </Button>
                 </Box>
               )}
-              <Button className="search" onClick={() => open("search")}>
-                <Search />
-                Search films or TV shows…
-              </Button>
+              <div className="filmActions">
+                <Button className="search" onClick={() => open("search")}>
+                  <Search />
+                  {mobile
+                    ? m.title
+                      ? "Change film"
+                      : "Find a film"
+                    : "Search films or TV shows\u2026"}
+                </Button>
+                {mobile && (
+                  <Button
+                    className="filmDetailsLink"
+                    onClick={() => {
+                      filmDetails.current?.focus({ preventScroll: true });
+                      filmDetails.current?.scrollIntoView({ block: "start" });
+                    }}
+                  >
+                    Film details <ChevronDown />
+                  </Button>
+                )}
+              </div>
               {!mobile && diaryActions}
               {!mobile && <Divider />}
-              <Box className="selected">
+              <Box
+                className="selected"
+                ref={filmDetails}
+                tabIndex={mobile ? -1 : undefined}
+              >
                 {m.poster ? (
                   <Image src={art(m.poster)} alt={m.title + " poster"} />
                 ) : (
@@ -1366,7 +1436,7 @@ export default function Studio({
               {m.title && (
                 <Button className="subtle match" onClick={() => open("match")}>
                   <ArrowLeftRight />
-                  Change film match
+                  {mobile ? "Fix match and keep review" : "Change film match"}
                 </Button>
               )}
               <Box className="row rating">
@@ -1415,6 +1485,7 @@ export default function Studio({
                     onClick={() => film({ liked: !m.liked })}
                   >
                     <Heart />
+                    {mobile && <span>Like</span>}
                   </Button>
                   <Button
                     className="icon"
@@ -1423,6 +1494,7 @@ export default function Studio({
                     onClick={() => film({ rewatch: !m.rewatch })}
                   >
                     <Repeat2 />
+                    {mobile && <span>Rewatch</span>}
                   </Button>
                 </Box>
               </Box>
@@ -1943,10 +2015,34 @@ export default function Studio({
             if (!rendering) close();
           }}
         >
-          <Image className="exportPic" src={src} alt="Export preview" />
-          <Text className="hint exportSize">
-            {out.width} × {out.height} px · {size[2]} {note}
-          </Text>
+          {mobile ? (
+            <>
+              <div className="exportSummary">
+                <Image className="exportPic" src={src} alt="Export preview" />
+                <div>
+                  <strong>{p.grid ? p.heading : m.title}</strong>
+                  <Text className="hint exportSize" aria-live="polite">
+                    {out.width} × {out.height} px · {size[2]} {note}
+                  </Text>
+                  <button
+                    type="button"
+                    disabled={rendering}
+                    onClick={() => open("preview")}
+                  >
+                    <Eye /> Full preview
+                  </button>
+                </div>
+              </div>
+              <strong className="exportLabel">File format</strong>
+            </>
+          ) : (
+            <>
+              <Image className="exportPic" src={src} alt="Export preview" />
+              <Text className="hint exportSize">
+                {out.width} × {out.height} px · {size[2]} {note}
+              </Text>
+            </>
+          )}
           <Box className="segment" role="group" aria-label="File format">
             {["png", "jpeg", "webm"].map((k) => (
               <Button
@@ -1971,6 +2067,9 @@ export default function Studio({
               </Button>
             ))}
           </Box>
+          {mobile && !video && (
+            <strong className="exportLabel">Resolution</strong>
+          )}
           {video ? (
             <>
               <Select

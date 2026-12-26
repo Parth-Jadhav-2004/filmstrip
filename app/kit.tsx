@@ -41,11 +41,21 @@ export function Bar({ m, path }: { m: Member; path: string }) {
         {items.map(([route, label, Icon]) => (
           <SectionLink
             href={"/" + route}
+            aria-label={label}
             key={route}
             aria-current={path === route ? "page" : undefined}
           >
-            <Icon />
-            {label}
+            {route === "settings" ? (
+              <>
+                <span className="navPortrait" aria-hidden>
+                  <Portrait m={m} />
+                </span>
+                <Icon />
+              </>
+            ) : (
+              <Icon />
+            )}
+            <span>{label}</span>
           </SectionLink>
         ))}
       </nav>
