@@ -18,11 +18,12 @@ const hooks = registerHooks({
         url: "data:text/javascript,export const database=async()=>globalThis.syncDb",
         shortCircuit: true,
       };
-    if (name === "./feed")
-      return {
-        url: "data:text/javascript,export const publicFeed=user=>globalThis.syncFeed(user)",
-        shortCircuit: true,
-      };
+    if (
+      name.startsWith(".") &&
+      ctx.parentURL?.includes("/app/") &&
+      !name.endsWith(".ts")
+    )
+      return next(name + ".ts", ctx);
     return next(name, ctx);
   },
 });
@@ -30,7 +31,9 @@ const { syncBatch } = await import("../app/api/diary/archive.ts");
 hooks.deregister();
 
 const feed = () =>
-  Response.json([{ title: "Film", date: "2026-01-01", link: "watch" }]);
+  new Response(
+    "<rss><channel><item><link>watch</link><letterboxd:filmTitle>Film</letterboxd:filmTitle><letterboxd:watchedDate>2026-01-01</letterboxd:watchedDate></item></channel></rss>",
+  );
 
 async function checkSync(engine, db, createIndex) {
   const query = (sql, args = []) => db.execute({ sql, args });
@@ -56,7 +59,8 @@ async function checkSync(engine, db, createIndex) {
     await query("INSERT INTO diary_profiles VALUES (?,?)", [String(i), handle]);
   }
   const requested = [];
-  globalThis.syncFeed = async (user) => {
+  globalThis.fetch = async (url) => {
+    const user = new URL(url).pathname.split("/")[1];
     requested.push(user);
     if (user === "aa") {
       await sleep(30);
@@ -88,7 +92,7 @@ async function checkSync(engine, db, createIndex) {
       ],
     );
   }
-  globalThis.syncFeed = feed;
+  globalThis.fetch = async () => feed();
   assert.deepEqual(await syncBatch(""), {
     processed: 1,
     failed: 0,
