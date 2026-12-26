@@ -743,6 +743,20 @@ input[type="color"] {
 .shelf .row a {
   gap: 8px;
 }
+.shelfPages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-variant-numeric: tabular-nums;
+}
+.shelfPages button {
+  width: 44px;
+  height: 44px;
+}
+.shelfPages span {
+  text-align: center;
+  min-width: 92px;
+}
 .tiles {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

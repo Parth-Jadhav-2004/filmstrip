@@ -264,6 +264,9 @@
     grid-template-columns: 1fr;
     gap: 0;
   }
+  .shelfPages {
+    width: 100%;
+  }
   .projectShelf .work {
     display: flex;
     align-items: center;

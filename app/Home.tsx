@@ -25,6 +25,9 @@ import {
   ArrowUpRight,
   ArrowLeft,
   BookOpen,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
   ChevronRight,
   Pencil,
   Search,
@@ -91,6 +94,66 @@ function ProjectShelves({
       {shelf(cloud?.drafts ?? items)}
       {shelf(cloud?.projects ?? saved, true)}
     </>
+  );
+}
+function ProjectShelf({
+  records,
+  library,
+  copies,
+  action,
+  renderTile,
+}: {
+  records: Tile[];
+  library: boolean;
+  copies: boolean;
+  action: ReactNode;
+  renderTile: (item: Tile) => ReactNode;
+}) {
+  const [requestedPage, showPage] = useState(1);
+  if (!records.length) return null;
+  const size = library ? 24 : 6;
+  const pages = Math.ceil(records.length / size);
+  // A delete or sync can remove the last page.
+  const page = Math.min(requestedPage, pages);
+  const start = (page - 1) * size;
+  const label = copies ? "saved copies" : "drafts";
+  function pageButton(name: string, target: number, icon: ReactNode) {
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={name + " page of " + label}
+        disabled={target === page || target < 1 || target > pages}
+        onClick={() => showPage(target)}
+      >
+        {icon}
+      </Button>
+    );
+  }
+  return (
+    <section className="shelf projectShelf" data-copies={copies}>
+      <div className="row">
+        <h2>{copies ? "Saved copies" : "Continue editing"}</h2>
+        {action}
+        {library && pages > 1 && (
+          <nav
+            className="shelfPages"
+            aria-label={copies ? "Saved copies" : "Drafts"}
+          >
+            {pageButton("First", 1, <ChevronFirst />)}
+            {pageButton("Previous", page - 1, <ChevronLeft />)}
+            <span aria-live="polite" aria-atomic="true">
+              Page {page} of {pages}
+            </span>
+            {pageButton("Next", page + 1, <ChevronRight />)}
+            {pageButton("Last", pages, <ChevronLast />)}
+          </nav>
+        )}
+      </div>
+      <div className="tiles">
+        {records.slice(start, start + size).map(renderTile)}
+      </div>
+    </section>
   );
 }
 function Templates({
@@ -470,127 +533,127 @@ export default function Home({
     </section>
   );
   function shelf(records: Tile[], copies = false) {
-    if (!records.length) return null;
     return (
-      <section className="shelf projectShelf" data-copies={copies}>
-        <div className="row">
-          <h2>{copies ? "Saved copies" : "Continue editing"}</h2>
-          {copies && library && (
-            <Button
-              className="manageCopies"
-              variant="ghost"
-              onClick={() => toggle(true)}
-            >
-              Manage copies
-            </Button>
-          )}
-          {dash && (
+      <ProjectShelf
+        records={records}
+        copies={copies}
+        library={library}
+        action={
+          dash ? (
             <SectionLink href="/library">
               View library <ArrowRight />
             </SectionLink>
-          )}
-        </div>
-        <div className="tiles">
-          {records.slice(0, library ? undefined : 6).map((item) => {
-            const { project: p, id } = item;
-            const name =
-              item.name ||
-              (p?.grid ? p.heading : p?.films[0].title) ||
-              "Untitled";
-            const src =
-              item.thumb ||
-              (p && thumbnail(p.films[0].still || p.films[0].poster));
-            return (
-              <div className="work" key={id}>
-                <Button
-                  variant="ghost"
-                  className="tile"
-                  size="bare"
-                  onPointerEnter={warmEditor}
-                  onFocus={warmEditor}
-                  onClick={() =>
-                    copies
-                      ? run(async () => {
-                          const project =
-                            p ??
-                            (
-                              await requestLibrary({
-                                action: "pull",
-                                owner: m.owner,
-                                id,
-                              })
-                            ).project;
-                          await launch(m, project);
-                        })
-                      : openDraft(
-                          id,
-                          Date.now() - lastRefresh.current < 30_000
-                            ? checked.current.get(id)
-                            : undefined,
-                        )
-                  }
-                >
-                  {src ? (
-                    <img alt="" src={src} />
-                  ) : (
-                    <FolderOpen aria-label="Cloud project" />
-                  )}
-                  <span>{name}</span>
-                  <small className="projectDate" suppressHydrationWarning>
-                    {copies ? "Saved" : "Draft"} ·{" "}
-                    {new Date(item.modified).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </small>
-                  <span className="resume">
-                    <Pencil /> Edit
-                  </span>
-                </Button>
-                {library && !copies && (
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    aria-label={"Delete draft " + name}
-                    disabled={busy}
-                    onClick={async () => {
-                      if (
-                        await confirm(
-                          "Delete this draft?",
-                          name +
-                            (item.revision
-                              ? " will be removed from your account and this device."
-                              : " will be removed from this device."),
-                          "Delete draft",
-                        )
-                      ) {
-                        setDeleting(true);
-                        await run(async () => {
-                          if (item.revision)
+          ) : (
+            copies && (
+              <Button
+                className="manageCopies"
+                variant="ghost"
+                onClick={() => toggle(true)}
+              >
+                Manage copies
+              </Button>
+            )
+          )
+        }
+        renderTile={(item) => {
+          const { project: p, id } = item;
+          const name =
+            item.name ||
+            (p?.grid ? p.heading : p?.films[0].title) ||
+            "Untitled";
+          const src =
+            item.thumb ||
+            (p && thumbnail(p.films[0].still || p.films[0].poster));
+          return (
+            <div className="work" key={id}>
+              <Button
+                variant="ghost"
+                className="tile"
+                size="bare"
+                onPointerEnter={warmEditor}
+                onFocus={warmEditor}
+                onClick={() =>
+                  copies
+                    ? run(async () => {
+                        const project =
+                          p ??
+                          (
                             await requestLibrary({
-                              action: "remove",
+                              action: "pull",
                               owner: m.owner,
-                              draft: true,
                               id,
-                              modified: item.revision,
-                            });
-                          await del(draftKey(m.owner) + ":" + id);
-                          await refresh();
-                        });
-                        setDeleting(false);
-                      }
-                    }}
-                  >
-                    <Trash2 />
-                    <span className="deleteLabel">Delete</span>
-                  </Button>
+                            })
+                          ).project;
+                        await launch(m, project);
+                      })
+                    : openDraft(
+                        id,
+                        Date.now() - lastRefresh.current < 30_000
+                          ? checked.current.get(id)
+                          : undefined,
+                      )
+                }
+              >
+                {src ? (
+                  <img alt="" src={src} />
+                ) : (
+                  <FolderOpen aria-label="Cloud project" />
                 )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                <span>{name}</span>
+                <small className="projectDate" suppressHydrationWarning>
+                  {copies ? "Saved" : "Draft"} ·{" "}
+                  {new Date(item.modified).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </small>
+                <span className="resume">
+                  <Pencil /> Edit
+                </span>
+              </Button>
+              {library && !copies && (
+                <Button
+                  size="icon"
+                  variant="secondary"
+                  aria-label={"Delete draft " + name}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      await confirm(
+                        "Delete this draft?",
+                        name +
+                          (item.revision
+                            ? " will be removed from your account and this device."
+                            : " will be removed from this device."),
+                        "Delete draft",
+                      )
+                    ) {
+                      setDeleting(true);
+                      await run(async () => {
+                        if (item.revision)
+                          await requestLibrary({
+                            action: "remove",
+                            owner: m.owner,
+                            draft: true,
+                            id,
+                            modified: item.revision,
+                          });
+                        await del(draftKey(m.owner) + ":" + id);
+                        await refresh();
+                      });
+                      setDeleting(false);
+                    }
+                  }}
+                >
+                  <Trash2 />
+                  <span className="deleteLabel">Delete</span>
+                </Button>
+              )}
+            </div>
+          );
+        }}
+      />
     );
   }
   return (
@@ -773,6 +836,7 @@ export default function Home({
         {(dash || library) && (
           <Suspense fallback={null}>
             <ProjectShelves
+              key={path}
               projects={dash && loading ? initialProjects : undefined}
               items={items}
               saved={saved}
