@@ -10,7 +10,7 @@ import {
 } from "./ui/editor";
 import { useEffect, useRef, useState } from "react";
 import { Search, LoaderCircle, Film as Movie } from "lucide-react";
-import { thumbnail, type Film } from "./model";
+import { demo, thumbnail, type Film } from "./model";
 import { Modal, UploadButton } from "./controls";
 import { api, enrich, type createDiary, readDiary } from "./diary";
 
@@ -259,6 +259,32 @@ export function Source({
               </Button>
             </Box>
           )}
+          {!diary &&
+            !busy &&
+            !err &&
+            !results.length &&
+            q.trim().length < 2 && (
+              <div className="searchStart">
+                <p>Enter at least two characters, or try a title below.</p>
+                <div>
+                  {["Arrival", "Parasite", "Spirited Away"].map((title) => (
+                    <Button
+                      key={title}
+                      className="action"
+                      onClick={() => setQ(title)}
+                    >
+                      {title}
+                    </Button>
+                  ))}
+                </div>
+                <Button className="exampleFilm" onClick={() => pick([demo])}>
+                  <Image src="/templates/cinema.webp" alt="" />
+                  <span>
+                    Blade Runner 2049<small>Use sample film</small>
+                  </span>
+                </Button>
+              </div>
+            )}
           {diary && !ownDiary && (
             <>
               <Text className="hint">
@@ -319,17 +345,18 @@ export function Source({
           <Box className="results">
             {list.slice(0, limit).map((f, i) => (
               <Button key={i} onClick={() => select([f])}>
-                {f.poster ? (
-                  <Image
-                    loading="lazy"
-                    onError={(e) => (e.currentTarget.style.opacity = "0")}
-                    onLoad={(e) => (e.currentTarget.style.opacity = "1")}
-                    src={thumbnail(f.poster)}
-                    alt=""
-                  />
-                ) : (
+                <span className="resultArt">
                   <Movie />
-                )}
+                  {f.poster && (
+                    <Image
+                      loading="lazy"
+                      onError={(e) => (e.currentTarget.style.opacity = "0")}
+                      onLoad={(e) => (e.currentTarget.style.opacity = "1")}
+                      src={thumbnail(f.poster)}
+                      alt=""
+                    />
+                  )}
+                </span>
                 <Box>
                   <Box component="b">{f.title}</Box>
                   <Box component="small">

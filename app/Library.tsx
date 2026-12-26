@@ -91,7 +91,8 @@ function Batch({
 }
 export function Library({
   owner,
-
+  saveOnly = false,
+  resumeDraft,
   p = sampleProject,
   stage,
   close,
@@ -99,6 +100,8 @@ export function Library({
   ready,
 }: {
   owner: string;
+  saveOnly?: boolean;
+  resumeDraft?: () => void;
   p?: Project;
   stage?: React.RefObject<Konva.Stage | null>;
   close: () => void;
@@ -118,6 +121,8 @@ export function Library({
     [selected, select] = useState<string[]>([]),
     [batch, start] = useState<Saved[]>([]);
   const [pending, confirm] = useState("");
+  const [manage, setManage] = useState(false);
+  const [created, setCreated] = useState(false);
   const [editing, edit] = useState(""),
     [newName, rename] = useState("");
   async function reload() {
@@ -169,6 +174,7 @@ export function Library({
         project: p,
         modified: Date.now(),
       });
+      setCreated(true);
     });
   }
   function verify(key: string, label: string, fn: () => void) {
@@ -182,8 +188,55 @@ export function Library({
       </Button>
     );
   }
+  if (stage && saveOnly && !manage) {
+    return (
+      <Modal title={created ? "Copy saved" : "Save a copy"} close={close}>
+        {created ? (
+          <>
+            <Text role="status">{message}</Text>
+            <Button className="primary" onClick={close}>
+              Back to editor
+            </Button>
+          </>
+        ) : (
+          <>
+            <TextInput
+              label="Copy name"
+              maxLength={80}
+              value={name}
+              onChange={(e) => title(e.target.value)}
+              disabled={busy}
+            />
+            <Text className="hint">
+              {ready
+                ? "Your draft stays editable. This copy saves on this device and syncs to your account."
+                : "Wait for artwork to load and fill every film slot to save a copy."}
+            </Text>
+            {message && <Text role="status">{message}</Text>}
+            <Button
+              className="primary"
+              disabled={busy || !name.trim() || !ready}
+              onClick={() => save()}
+            >
+              {busy ? "Saving…" : "Save copy"}
+            </Button>
+          </>
+        )}
+        <Button
+          className="action"
+          disabled={busy}
+          onClick={() => setManage(true)}
+        >
+          Manage saved copies
+        </Button>
+      </Modal>
+    );
+  }
   return (
-    <Modal title="Projects" close={close}>
+    <Modal
+      title={stage && !saveOnly ? "Projects" : "Manage saved copies"}
+      close={close}
+    >
       <Box className="segment">
         {["Device", "Account"].map((k) => (
           <Button
@@ -227,9 +280,18 @@ export function Library({
             </Box>
           )}
           {!list.length && (
-            <Text className="hint">
-              Save a named copy to keep it separately from your autosaved draft.
-            </Text>
+            <>
+              <Text className="hint">
+                {stage
+                  ? "Save a named copy to keep it separately from your autosaved draft."
+                  : "No copies on this device. Open a draft to save a copy or check Account for synced copies."}
+              </Text>
+              {!stage && (
+                <Button className="action" onClick={resumeDraft ?? close}>
+                  {resumeDraft ? "Open latest draft" : "Back to library"}
+                </Button>
+              )}
+            </>
           )}
           {batch.length ? (
             <Batch

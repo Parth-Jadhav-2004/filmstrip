@@ -43,11 +43,11 @@ function Landing() {
           <h1>
             Your films,
             <br />
-            framed.
+            <span>framed.</span>
           </h1>
           <p>
-            Turn your Letterboxd diary into film posters, four-film recaps and
-            monthly stories.
+            Make a poster for any film. Search by title or connect your
+            Letterboxd diary for four-film recaps and monthly stories.
           </p>
           <Button className="cta" asChild>
             <SectionLink href="/signup">
@@ -240,7 +240,7 @@ export function Auth({ mode }: { mode: Mode }) {
           ? "Log in"
           : "Create account";
   return (
-    <div className="frame">
+    <div className="frame accessPage">
       <header className="mast">
         <Brand section="guest" />
         <SectionLink href={login ? "/signup" : "/login"}>
@@ -248,7 +248,7 @@ export function Auth({ mode }: { mode: Mode }) {
         </SectionLink>
       </header>
       <main className="split auth">
-        <div className="authArt">
+        <div className="authArt" aria-hidden="true">
           <Prints compact />
         </div>
         <form className="stack authForm" method="post" onSubmit={submit}>
@@ -260,6 +260,13 @@ export function Auth({ mode }: { mode: Mode }) {
                 ? "Choose a new password"
                 : headings[mode]}
           </h1>
+          {step === "start" && !recovery && (
+            <p className="authIntro">
+              {login
+                ? "Log in to return to your posters and drafts."
+                : "Keep your posters and drafts together in your library."}
+            </p>
+          )}
           {step === "start" && recovery && (
             <p>
               {usernameRecovery
@@ -355,9 +362,15 @@ export function Auth({ mode }: { mode: Mode }) {
           )}
           {signup && <div id="clerk-captcha" />}
           {error}
-          <Button type="submit" className="cta" disabled={busy || !ready}>
-            {busy ? "Please wait…" : action}
-            <ArrowRight />
+          <Button
+            type="submit"
+            className="cta"
+            disabled={busy || !ready}
+            aria-busy={busy || !ready}
+            aria-live="polite"
+          >
+            {!ready ? "Connecting…" : busy ? "Please wait…" : action}
+            {ready && !busy && <ArrowRight />}
           </Button>
           {enteringCode && (
             <Button
@@ -394,7 +407,7 @@ export function Auth({ mode }: { mode: Mode }) {
               <SectionLink href="/login">Back to log in</SectionLink>
             </p>
           ) : (
-            <p>
+            <p className="alternateAuth">
               {login ? "New to Filmstrip? " : "Already have an account? "}
               <SectionLink href={login ? "/signup" : "/login"}>
                 {login ? "Sign up" : "Log in"}

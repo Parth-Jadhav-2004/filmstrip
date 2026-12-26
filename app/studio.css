@@ -37,9 +37,29 @@ a:focus-visible {
   font-weight: 400;
   font-size: 14px;
 }
-[data-slot="input"]:focus-visible,
-[data-slot="textarea"]:focus-visible {
-  border-color: var(--accent);
+:is(input, textarea, [data-slot="select-trigger"]):focus {
+  transition: none;
+  border-color: var(--ring);
+  outline: 1px solid var(--ring);
+  outline-offset: -2px;
+  box-shadow: none;
+}
+[role="slider"]:focus-visible {
+  box-shadow: none;
+}
+:is(input, textarea)::selection {
+  color: #090a0b;
+  background: #d4d7db;
+}
+.dialog-body .dangerAction {
+  background: var(--destructive);
+  color: #190705;
+  font-weight: 650;
+}
+.dialog-body .actions button,
+.dialog-body .dangerAction {
+  min-height: 44px;
+  padding-inline: 16px;
 }
 [data-slot="select-trigger"] {
   justify-content: space-between;
@@ -843,7 +863,8 @@ input[type="color"] {
     display: none;
   }
 }
-@media (max-width: 860px) {
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   .studio .topbar {
     gap: 1px;
     padding-inline: 6px;
@@ -1050,15 +1071,6 @@ input[type="color"] {
   }
   .firstPreview {
     height: 36dvh;
-  }
-  .dialog-content:not(:has(.large)) {
-    inset: auto 0 0;
-    transform: none;
-    translate: none;
-    width: 100%;
-    max-width: 100%;
-    border-radius: 16px 16px 0 0;
-    padding-bottom: env(safe-area-inset-bottom);
   }
 }
 @media (max-width: 380px) {

@@ -34,7 +34,7 @@ const headings = [
 ];
 const notes = [
   "Choose how your name appears on your designs.",
-  "See your latest watches and build monthly recaps from your public diary.",
+  "Connect your public diary for monthly recaps, or skip this step and search by title.",
   "Choose your starting point. You can change every detail in the editor.",
   "Start with this design or choose another film.",
 ];
@@ -121,6 +121,7 @@ export function Setup({
   const { openUserProfile } = useClerk();
   const { confirm, prompt } = useConfirmation();
   const settings = index === -1;
+  const [section, setSection] = useState("Profile");
   const [m, set] = useState(() => ({
       ...member,
       handle: onboarding?.suggestedHandle ?? member.handle,
@@ -231,7 +232,7 @@ export function Setup({
   }
   const photo = useRef<HTMLInputElement>(null);
   const profile = (
-    <div className="stack">
+    <div className="stack" id="poster-profile">
       <div className="photoRow">
         <Portrait m={m} />
         <Input
@@ -267,6 +268,7 @@ export function Setup({
         Display name
         <Input
           required
+          onInvalid={() => setSection("Profile")}
           maxLength={48}
           value={m.display}
           onChange={(e) => patch({ display: e.target.value })}
@@ -322,9 +324,9 @@ export function Setup({
         </div>
       )}
       <p>
-        Filmstrip reads public entries and saves dated watches daily. This
-        doesn’t verify ownership or access private logs. Changing or unlinking a
-        profile clears its saved diary archive.
+        Filmstrip saves dated public entries daily. We don’t verify ownership or
+        read private logs. Changing or unlinking a profile clears its saved
+        diary archive.
       </p>
       {settings && (
         <div className="actions">
@@ -346,7 +348,7 @@ export function Setup({
     </div>
   );
   const prefs = (
-    <div className="stack">
+    <div className="stack stylePreferences">
       <h3>What do you make most?</h3>
       <div className="choices">
         {(["Poster", "Four films", "Monthly story"] as const).map((kind) => (
@@ -404,7 +406,10 @@ export function Setup({
           <SignOut />
         </header>
       )}
-      <main className={"split setup " + (settings ? "settings" : "")}>
+      <main
+        className={"split setup " + (settings ? "settings" : "")}
+        data-section={section}
+      >
         <section className="intro">
           {!settings && (
             <>
@@ -413,36 +418,26 @@ export function Setup({
             </>
           )}
           <h1>{settings ? "Profile & settings" : headings[index]}</h1>
-          {settings ? (
-            <div className="row">
-              <UserButton />
-              {user?.username && <span>@{user.username}</span>}
+          {settings && (
+            <div
+              className="settingsLinks segment"
+              role="group"
+              aria-label="Settings section"
+            >
+              {["Profile", "Style", "Letterboxd"].map((item) => (
+                <Button
+                  size="bare"
+                  variant="ghost"
+                  key={item}
+                  aria-pressed={item === section}
+                  onClick={() => setSection(item)}
+                >
+                  {item}
+                </Button>
+              ))}
             </div>
-          ) : (
-            <p>{notes[index]}</p>
           )}
-          {settings && user && (
-            <>
-              <p>
-                {user.primaryEmailAddress?.verification.status === "verified"
-                  ? "Recovery email · " + user.primaryEmailAddress.emailAddress
-                  : "Add and verify an email address to recover your username or password."}
-              </p>
-              <Button variant="outline" onClick={() => openUserProfile()}>
-                {user.primaryEmailAddress
-                  ? "Manage recovery email"
-                  : "Add recovery email"}
-              </Button>
-            </>
-          )}
-          {settings && admin && (
-            <p>
-              <a href="/admin" style={{ color: "var(--accent)" }}>
-                Admin dashboard
-              </a>
-            </p>
-          )}
-          {settings && <SignOut />}
+          {!settings && <p>{notes[index]}</p>}
           {index === 3 && (
             <>
               <p>
@@ -469,7 +464,7 @@ export function Setup({
           }}
         >
           {(settings || index === 0) && profile}
-          {settings && <h2>Creative preferences</h2>}
+          {settings && <h2 id="preferences">Creative preferences</h2>}
           {(settings || index === 2) && prefs}
           {index === 1 && diary}
           {index === 3 && <Preview project={project} />}
@@ -487,7 +482,7 @@ export function Setup({
               </Button>
             </div>
           )}
-          <div className="actions">
+          <div className={index === 3 ? "actions firstActions" : "actions"}>
             {index > 0 && (
               <Button
                 aria-label="Back"
@@ -498,6 +493,18 @@ export function Setup({
                 onClick={() => navigate("/onboarding/" + steps[index - 1])}
               >
                 <ArrowLeft />
+              </Button>
+            )}
+            {index === 3 && (
+              <Button
+                type="button"
+                variant="outline"
+                className="editPoster"
+                disabled={busy || loading || !!onboarding?.failure}
+                onPointerEnter={warmEditor}
+                onClick={() => save(true)}
+              >
+                {loading ? "Loading poster…" : "Edit my first poster"}
               </Button>
             )}
             <Button
@@ -526,32 +533,65 @@ export function Setup({
           {index === 1 && (
             <Button
               type="button"
-              variant="ghost"
+              className="manualSearch"
+              variant="outline"
               disabled={busy}
               onClick={() => connect("")}
             >
+              <Search />
               Continue with manual film search
-            </Button>
-          )}
-          {index === 3 && (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={busy || loading || !!onboarding?.failure}
-              onPointerEnter={warmEditor}
-              onClick={() => save(true)}
-            >
-              Edit my first poster
             </Button>
           )}
           {settings && (
             <>
-              <h2>Letterboxd {member.handle ? "· @" + member.handle : ""}</h2>
+              <h2 id="letterboxd">
+                Letterboxd {member.handle ? "· @" + member.handle : ""}
+              </h2>
               {diary}
             </>
           )}
           {error}
         </form>
+        {settings && (
+          <section className="accountControls" aria-label="Account">
+            <div className="row accountIdentity">
+              <div className="desktopAccount">
+                <UserButton />
+              </div>
+              {user?.username && (
+                <span title={"@" + user.username}>@{user.username}</span>
+              )}
+            </div>
+
+            {user && (
+              <>
+                <p className="recoveryAddress">
+                  {user.primaryEmailAddress?.verification.status === "verified"
+                    ? "Recovery email · " +
+                      user.primaryEmailAddress.emailAddress
+                    : "Add and verify an email address to recover your username or password."}
+                </p>
+                <Button
+                  className="manageAccount"
+                  variant="outline"
+                  onClick={() => openUserProfile()}
+                >
+                  {user.primaryEmailAddress
+                    ? "Manage recovery email"
+                    : "Add recovery email"}
+                </Button>
+              </>
+            )}
+            {admin && (
+              <p>
+                <a href="/admin" style={{ color: "var(--accent)" }}>
+                  Admin dashboard
+                </a>
+              </p>
+            )}
+            <SignOut />
+          </section>
+        )}
       </main>
       {prompt}
       {search && (

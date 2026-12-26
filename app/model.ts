@@ -252,7 +252,7 @@ export function usesPoster(template: Style["template"]) {
   ].includes(template);
 }
 
-const premiereGreen = "#00e567";
+const premiereAccent = "#fff3d6";
 export function templateStyle(
   style: Style,
   template: Style["template"],
@@ -260,9 +260,9 @@ export function templateStyle(
   const next = { ...style, ...positions, template };
   if (template === style.template) return next;
   if (template === "Premiere") {
-    if (style.accent === initialStyle.accent) next.accent = premiereGreen;
+    if (style.accent === initialStyle.accent) next.accent = premiereAccent;
   } else if (style.template === "Premiere") {
-    if (style.accent === premiereGreen) next.accent = initialStyle.accent;
+    if (style.accent === premiereAccent) next.accent = initialStyle.accent;
   }
   return next;
 }

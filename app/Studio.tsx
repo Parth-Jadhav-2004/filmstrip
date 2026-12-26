@@ -2,7 +2,6 @@
 
 import {
   ToolButton as Button,
-  Anchor,
   Box,
   Text,
   Image,
@@ -22,7 +21,8 @@ import { compose, type Member } from "./profile";
 import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
 import { demo, thumbnail } from "./model";
 import { Library } from "./Library";
-import { resolution, still, motion } from "./export";
+import { resolution } from "./export";
+import { ExportActions } from "./ExportActions";
 import Poster from "./Poster";
 import { useEffect, useRef, useState } from "react";
 import type Konva from "konva";
@@ -31,6 +31,10 @@ import { get, set } from "idb-keyval";
 import {
   Layers,
   FolderOpen,
+  ArrowLeft,
+  ChevronDown,
+  CloudCheck,
+  CircleAlert,
   Film as FilmIcon,
   PanelsTopLeft,
   SlidersHorizontal,
@@ -57,7 +61,6 @@ import {
   ChevronRight,
   ArrowLeftRight,
   Crop,
-  Share2,
   MoreHorizontal,
 } from "lucide-react";
 import { Modal, UploadButton } from "./controls";
@@ -86,6 +89,8 @@ import {
 } from "./model";
 import { monthLog, monthName, type MonthLog } from "./monthLog";
 const Monthly = clientScreen(() => import("./Monthly"), "monthly story");
+const mobileEditor =
+  "(max-width: 860px), (max-width: 1024px) and (max-height: 519px) and (pointer: coarse)";
 const tabs = {
   Film: FilmIcon,
   Layout: PanelsTopLeft,
@@ -200,7 +205,8 @@ function Workspace({
   note,
   setNote,
   preview,
-  expand,
+  historyActions,
+  finish,
 }: {
   active?: Part;
   select?: (id: Part) => void;
@@ -210,7 +216,8 @@ function Workspace({
   note: string;
   setNote: (v: string) => void;
   preview: () => void;
-  expand?: () => void;
+  historyActions?: React.ReactNode;
+  finish?: () => void;
 }) {
   const [w, h] = sizes[p.style.size],
     box = useRef<HTMLDivElement>(null);
@@ -228,9 +235,21 @@ function Workspace({
   }, [w, h]);
 
   const pinch = useRef({ distance: 0, zoom: 1 });
+  const pannable = zoom > 1 && !(active && finish);
+  useEffect(() => {
+    const el = box.current;
+    if (el && pannable && window.matchMedia(mobileEditor).matches) {
+      el.scrollLeft = (el.scrollWidth - el.clientWidth) / 2;
+    }
+  }, [pannable, zoom]);
+  function stepZoom(direction: number) {
+    const step = window.matchMedia(mobileEditor).matches ? 0.25 : 0.1;
+    magnify(Math.min(2, Math.max(0.5, zoom + direction * step)));
+  }
   const distance = (t: React.TouchList) =>
     Math.hypot(t[0].clientX - t[1].clientX, t[0].clientY - t[1].clientY);
   const scale = fit * zoom;
+  const zoomLabel = Math.round(zoom * 100) + "%";
   return (
     <Box component="main" className="workspace">
       <Box className="tools row">
@@ -260,22 +279,26 @@ function Workspace({
         >
           <Scan /> <Box component="span">Safe zones</Box>
         </Button>
-        {expand && (
+        {historyActions && (
+          <div className="canvasActions">{historyActions}</div>
+        )}
+        {finish && (
           <Button
-            className="subtle expandCanvas"
-            aria-label="Expand canvas"
+            className="subtle finishTool"
+            onPointerDown={(event) => event.preventDefault()}
             onClick={() => {
               magnify(1);
-              expand();
+              finish();
             }}
           >
-            <Maximize2 />
-            Expand
+            <Check />
+            Done
           </Button>
         )}
       </Box>
       <Box
         className="canvasBox"
+        data-pannable={pannable}
         ref={box}
         onTouchStartCapture={(e) => {
           if (e.touches.length === 2)
@@ -307,6 +330,7 @@ function Workspace({
             }}
           >
             <Poster
+              canvasScale={scale}
               active={active}
               select={select}
               project={p}
@@ -323,19 +347,27 @@ function Workspace({
           {note}
         </Box>
       )}
-      <Box className="zoom">
+      <Box className="zoom" role="group" aria-label="Canvas zoom">
         <Button
           aria-label="Zoom out"
-          onClick={() => magnify(Math.max(0.5, zoom - 0.1))}
+          disabled={zoom <= 0.5}
+          onClick={() => stepZoom(-1)}
         >
           <Minus />
         </Button>
-        <Button aria-label="Fit to workspace" onClick={() => magnify(1)}>
-          {Math.round(zoom * 100)}%
+        <Button
+          aria-label={"Fit to workspace, current zoom " + zoomLabel}
+          onClick={() => magnify(1)}
+        >
+          <span aria-live="polite" aria-atomic="true">
+            {zoomLabel}
+          </span>
+          <span className="fitLabel">Fit</span>
         </Button>
         <Button
           aria-label="Zoom in"
-          onClick={() => magnify(Math.min(2, zoom + 0.1))}
+          disabled={zoom >= 2}
+          onClick={() => stepZoom(1)}
         >
           <Plus />
         </Button>
@@ -362,7 +394,7 @@ export default function Studio({
   const [mobile, setMobile] = useState(false);
   const [collapsed, collapse] = useState(false);
   useEffect(() => {
-    const query = matchMedia("(max-width:860px)");
+    const query = matchMedia(mobileEditor);
     const sync = () => {
       setMobile(query.matches);
       collapse(query.matches);
@@ -388,7 +420,6 @@ export default function Studio({
       Record<string, ReturnType<typeof stylePreset>>
     >({}),
     [name, setName] = useState("");
-  const downloadLink = useRef<HTMLAnchorElement>(null);
   const stage = useRef<Konva.Stage>(null),
     [src, snapshot] = useState(""),
     [format, fileType] = useState("png"),
@@ -402,6 +433,18 @@ export default function Studio({
     idx = p.grid ? slot : 0,
     m = p.films[idx],
     size = sizes[s.size];
+  const filmDetails = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!collapsed) panel.current?.scrollTo({ top: 0 });
+  }, [collapsed]);
+  const selectedStyle = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    selectedStyle.current?.scrollIntoView({
+      block: "nearest",
+      inline: "nearest",
+    });
+  }, [s.template, collapsed, mobile, p.grid]);
   const [loadingArt, setLoadingArt] = useState(false);
   const premiere = !p.grid && s.template === "Premiere";
   const logo = filmLogo(m, s.template);
@@ -845,54 +888,15 @@ export default function Studio({
       return say("Please wait for the artwork.");
     if (target === "export" && p.grid && p.films.some((f) => !f.title))
       return say("Choose a film for each slot before exporting.");
-    stage.current.draw();
-    snapshot(stage.current.getLayers()[0].toDataURL({ pixelRatio: 1 }));
-    open(target);
-  }
-  async function download(share = false) {
-    const layer = stage.current?.getLayers()[0];
-    if (!layer || rendering) return;
-    render(true);
     try {
-      const blob = video
-        ? await motion(layer, effect)
-        : await still(layer, format, edge);
-      if (!blob) return say("Export failed. Try another image.");
-      const slug =
-        (p.grid ? p.heading : m.title)
-          .trim()
-          .replace(/[^\p{L}\p{N}]+/gu, "-")
-          .toLowerCase() || "filmstrip";
-      const file = new File(
-        [blob],
-        slug +
-          "-" +
-          size[2].replace(":", "x") +
-          "." +
-          (format === "jpeg" ? "jpg" : format),
-        { type: blob.type },
-      );
-      if (share && navigator.canShare?.({ files: [file] })) {
-        try {
-          await navigator.share({ files: [file] });
-          close();
-        } catch {}
-        return;
-      }
-      const a = downloadLink.current;
-      if (!a) return;
-      a.download = file.name;
-      const url = URL.createObjectURL(file);
-      a.href = url;
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
-      close();
-      say("Poster exported");
+      stage.current.draw();
+      const url = stage.current.getLayers()[0].toDataURL({ pixelRatio: 1 });
+      if (!url || url === "data:,") throw Error("Empty preview");
+      snapshot(url);
     } catch {
-      say("Export failed. Try another format.");
-    } finally {
-      render(false);
+      snapshot("");
     }
+    open(target);
   }
   function applyArt(key: Media, url: string, upload = false) {
     const extra = upload
@@ -1100,13 +1104,79 @@ export default function Studio({
       </Box>
     );
   if (!ready) return <Box className="boot">Filmstrip</Box>;
+  const diaryActions = tab === "Film" && (
+    <>
+      <Button className="import action" onClick={() => open("import")}>
+        {mobile ? (
+          <FilmIcon />
+        ) : (
+          <Image src={letterboxdMark} alt="" width={34} />
+        )}
+        {handle ? "Browse diary" : "Import from Letterboxd"} <ArrowRight />
+      </Button>
+      <Box className="diaryActions">
+        {handle ? (
+          <Button
+            className="action latest"
+            aria-label="Replace with latest film"
+            onClick={latest}
+          >
+            <FilmIcon />
+            <Box component="span">
+              Replace with
+              <Text component="small">latest film</Text>
+            </Box>
+          </Button>
+        ) : (
+          <Button className="action" onClick={() => leave("/settings")}>
+            <UserRound />
+            Link Letterboxd
+          </Button>
+        )}
+        <Button
+          className={recommended ? "action latest" : "action"}
+          aria-label="Monthly Story"
+          onClick={() => open("monthly")}
+        >
+          <CalendarDays />
+          <Box component="span">
+            {recommended ? "Suggested story" : "Monthly Story"}
+            {recommended && (
+              <Text component="small">
+                {monthName(recommended.month, false)} ·{" "}
+                {recommended.films.length}{" "}
+                {recommended.films.length === 1 ? "watch" : "watches"}
+              </Text>
+            )}
+          </Box>
+        </Button>
+      </Box>
+    </>
+  );
+  const historyActions = (
+    <>
+      <Button
+        className="icon historyAction"
+        aria-label="Undo"
+        disabled={!past.current.length}
+        onClick={() => history()}
+      >
+        <Undo2 />
+        {mobile && <span>Undo</span>}
+      </Button>
+      <Button
+        className="icon historyAction"
+        aria-label="Redo"
+        disabled={!future.current.length}
+        onClick={() => history(true)}
+      >
+        <Redo2 />
+        {mobile && <span>Redo</span>}
+      </Button>
+    </>
+  );
   return (
-    <Box
-      className="studio"
-
-      data-collapsed={collapsed}
-    >
-      <Anchor ref={downloadLink} hidden aria-hidden tabIndex={-1} />
+    <Box className="studio" data-collapsed={collapsed}>
       <Box component="header" className="topbar">
         <SectionLink
           href="/dashboard"
@@ -1117,47 +1187,61 @@ export default function Studio({
           aria-label="Filmstrip dashboard"
           className="brand"
         >
-          <Image src="/filmstrip.svg" alt="" width={30} height={28} />
-          Filmstrip
+          {mobile ? (
+            <ArrowLeft />
+          ) : (
+            <>
+              <Image src="/filmstrip.svg" alt="" width={30} height={28} />
+              Filmstrip
+            </>
+          )}
         </SectionLink>
         <Box component="i" />
         <Box component="span" className="subtitle">
           {p.grid ? p.heading : m.title || "Poster Studio"}
         </Box>
         <Box className="spacer" />
-        <Button
-          aria-label="Projects"
-          className="action projects"
-          onClick={() => open("projects")}
-        >
-          <FolderOpen />
-          <Box component="span">Projects</Box>
-        </Button>
-        <Box component="small" className="saved">
-          {saved.startsWith("Saved") && <Check />} {saved}
+        {!mobile && (
+          <Button
+            aria-label="Projects"
+            className="action projects"
+            onClick={() => open("projects")}
+          >
+            <FolderOpen />
+            <Box component="span">Projects</Box>
+          </Button>
+        )}
+        <Box component="small" className="saved" role="status" title={saved}>
+          {mobile ? (
+            <>
+              {saved === "Saved to cloud" ? (
+                <CloudCheck />
+              ) : saved === "Saved locally" ? (
+                <Check />
+              ) : saved === "Save failed" ? (
+                <CircleAlert />
+              ) : (
+                <LoaderCircle />
+              )}
+              <span className="sr-only">{saved}</span>
+              <span aria-hidden="true">
+                {saved.startsWith("Saved") ? "Saved" : saved}
+              </span>
+            </>
+          ) : (
+            <>
+              {saved.startsWith("Saved") && <Check />} {saved}
+            </>
+          )}
         </Box>
-        <Button
-          className="icon"
-          aria-label="Undo"
-          disabled={!past.current.length}
-          onClick={() => history()}
-        >
-          <Undo2 />
-        </Button>
-        <Button
-          className="icon"
-          aria-label="Redo"
-          disabled={!future.current.length}
-          onClick={() => history(true)}
-        >
-          <Redo2 />
-        </Button>
+        {historyActions}
         <Button
           aria-label="Project options"
           className="icon"
           onClick={() => open("more")}
         >
           <MoreHorizontal />
+          {mobile && <span>Options</span>}
         </Button>
         <Box component="i" />
         <Button
@@ -1179,12 +1263,38 @@ export default function Studio({
         p={p}
         stage={stage}
         patch={patch}
-        expand={mobile && !collapsed ? () => collapse(true) : undefined}
+        historyActions={mobile ? historyActions : undefined}
+        finish={mobile && !collapsed ? () => collapse(true) : undefined}
         preview={() => preview("preview")}
         note={artworkNote}
         setNote={setNote}
       />
       <Box component="aside">
+        {mobile && collapsed && !p.grid && (
+          <div
+            className="styleStrip"
+            role="group"
+            aria-label="Quick poster styles"
+          >
+            {templates.map((t) => (
+              <Button
+                key={t}
+                ref={s.template === t ? selectedStyle : undefined}
+                aria-pressed={s.template === t}
+                onClick={() => {
+                  if (s.template !== t) patch(templateStyle(s, t));
+                }}
+              >
+                <img
+                  loading="lazy"
+                  alt=""
+                  src={"/templates/" + t.toLowerCase() + ".webp"}
+                />
+                {t}
+              </Button>
+            ))}
+          </div>
+        )}
         <Box component="nav" aria-label="Editor tools">
           {(Object.keys(tabs) as Tab[]).map((key) => {
             if (mobile && key === "Layout") return null;
@@ -1205,14 +1315,8 @@ export default function Studio({
               </Button>
             );
           })}
-          {mobile && !collapsed && (
-            <Button className="finishTool" onClick={() => collapse(true)}>
-              <Check />
-              Done
-            </Button>
-          )}
         </Box>
-        <Box className="panel" key={tab}>
+        <Box className="panel" key={tab} ref={panel}>
           {mobile && (tab === "Style" || tab === "Layout") && (
             <Box className="segment">
               {(["Style", "Layout"] as const).map((t) => (
@@ -1277,54 +1381,34 @@ export default function Studio({
                   </Button>
                 </Box>
               )}
-              <Button className="search" onClick={() => open("search")}>
-                <Search />
-                Search films or TV shows…
-              </Button>
-              <Button className="import action" onClick={() => open("import")}>
-                <Image src={letterboxdMark} alt="" width={34} />
-                {handle ? "Browse diary" : "Import from Letterboxd"}{" "}
-                <ArrowRight />
-              </Button>
-              <Box className="diaryActions">
-                {handle ? (
+              <div className="filmActions">
+                <Button className="search" onClick={() => open("search")}>
+                  <Search />
+                  {mobile
+                    ? m.title
+                      ? "Change film"
+                      : "Find a film"
+                    : "Search films or TV shows\u2026"}
+                </Button>
+                {mobile && (
                   <Button
-                    className="action latest"
-                    aria-label="Replace with latest film"
-                    onClick={latest}
+                    className="filmDetailsLink"
+                    onClick={() => {
+                      filmDetails.current?.focus({ preventScroll: true });
+                      filmDetails.current?.scrollIntoView({ block: "start" });
+                    }}
                   >
-                    <FilmIcon />
-                    <Box component="span">
-                      Replace with
-                      <Text component="small">latest film</Text>
-                    </Box>
-                  </Button>
-                ) : (
-                  <Button className="action" onClick={() => leave("/settings")}>
-                    <UserRound />
-                    Link Letterboxd
+                    Film details <ChevronDown />
                   </Button>
                 )}
-                <Button
-                  className={recommended ? "action latest" : "action"}
-                  aria-label="Monthly Story"
-                  onClick={() => open("monthly")}
-                >
-                  <CalendarDays />
-                  <Box component="span">
-                    {recommended ? "Suggested story" : "Monthly Story"}
-                    {recommended && (
-                      <Text component="small">
-                        {monthName(recommended.month, false)} ·{" "}
-                        {recommended.films.length}{" "}
-                        {recommended.films.length === 1 ? "watch" : "watches"}
-                      </Text>
-                    )}
-                  </Box>
-                </Button>
-              </Box>
-              <Divider />
-              <Box className="selected">
+              </div>
+              {!mobile && diaryActions}
+              {!mobile && <Divider />}
+              <Box
+                className="selected"
+                ref={filmDetails}
+                tabIndex={mobile ? -1 : undefined}
+              >
                 {m.poster ? (
                   <Image src={art(m.poster)} alt={m.title + " poster"} />
                 ) : (
@@ -1352,11 +1436,47 @@ export default function Studio({
               {m.title && (
                 <Button className="subtle match" onClick={() => open("match")}>
                   <ArrowLeftRight />
-                  Change film match
+                  {mobile ? "Fix match and keep review" : "Change film match"}
                 </Button>
               )}
               <Box className="row rating">
-                <Rating value={m.rating} change={(v) => film({ rating: v })} />
+                {mobile ? (
+                  <Box
+                    className="ratingStepper"
+                    role="group"
+                    aria-label="Film rating"
+                  >
+                    <Button
+                      className="icon"
+                      aria-label="Decrease rating"
+                      disabled={!m.rating}
+                      onClick={() =>
+                        film({ rating: Math.max(0, m.rating - 0.5) })
+                      }
+                    >
+                      <Minus />
+                    </Button>
+                    <output aria-label="Rating out of five">
+                      <Star />
+                      {m.rating ? m.rating.toFixed(1) : "—"}
+                    </output>
+                    <Button
+                      className="icon"
+                      aria-label="Increase rating"
+                      disabled={m.rating >= 5}
+                      onClick={() =>
+                        film({ rating: Math.min(5, (m.rating || 0) + 0.5) })
+                      }
+                    >
+                      <Plus />
+                    </Button>
+                  </Box>
+                ) : (
+                  <Rating
+                    value={m.rating}
+                    change={(v) => film({ rating: v })}
+                  />
+                )}
                 <Box className="row">
                   <Button
                     className="icon heart"
@@ -1365,6 +1485,7 @@ export default function Studio({
                     onClick={() => film({ liked: !m.liked })}
                   >
                     <Heart />
+                    {mobile && <span>Like</span>}
                   </Button>
                   <Button
                     className="icon"
@@ -1373,9 +1494,11 @@ export default function Studio({
                     onClick={() => film({ rewatch: !m.rewatch })}
                   >
                     <Repeat2 />
+                    {mobile && <span>Rewatch</span>}
                   </Button>
                 </Box>
               </Box>
+              {mobile && diaryActions}
               <Divider />
               <Box className="row">
                 <Title order={3}>Artwork</Title>
@@ -1634,18 +1757,50 @@ export default function Studio({
                   Reset layer
                 </Button>
               </Box>
-              <Box className="layerList">
-                {Object.entries(layers).map(([id, label]) => (
-                  <Button
-                    className="action"
-                    key={id}
-                    aria-pressed={id === current}
-                    onClick={() => setPart(id as Part)}
-                  >
-                    {label}
-                  </Button>
+              {mobile ? (
+                <Select
+                  aria-label="Selected layer"
+                  value={current}
+                  data={Object.entries(layers).map(([value, label]) => ({
+                    value,
+                    label,
+                  }))}
+                  onChange={(id) => setPart(id as Part)}
+                />
+              ) : (
+                <Box className="layerList">
+                  {Object.entries(layers).map(([id, label]) => (
+                    <Button
+                      className="action"
+                      key={id}
+                      aria-pressed={id === current}
+                      onClick={() => setPart(id as Part)}
+                    >
+                      {label}
+                    </Button>
+                  ))}
+                </Box>
+              )}
+              <Range
+                label="Layer size"
+                min={10}
+                max={300}
+                value={Math.round((placement.scale || 1) * 100)}
+                unit="%"
+                update={(v) => adjust({ scale: v / 100 }, true)}
+              />
+              <div className="layerPosition">
+                {(["x", "y"] as const).map((axis, i) => (
+                  <Range
+                    key={axis}
+                    label={axis.toUpperCase()}
+                    min={-size[i]}
+                    max={Number(size[i])}
+                    value={placement[axis] || 0}
+                    update={(v) => adjust({ [axis]: v }, true)}
+                  />
                 ))}
-              </Box>
+              </div>
               <Text className="hint">
                 Drag on the canvas or resize with the corner handles. Empty
                 fields appear when filled in.
@@ -1660,24 +1815,6 @@ export default function Studio({
                   />
                 ))}
               </Box>
-              <Range
-                label="Layer size"
-                min={10}
-                max={300}
-                value={Math.round((placement.scale || 1) * 100)}
-                unit="%"
-                update={(v) => adjust({ scale: v / 100 }, true)}
-              />
-              {(["x", "y"] as const).map((axis, i) => (
-                <Range
-                  key={axis}
-                  label={axis.toUpperCase()}
-                  min={-size[i]}
-                  max={Number(size[i])}
-                  value={placement[axis] || 0}
-                  update={(v) => adjust({ [axis]: v }, true)}
-                />
-              ))}
               {!["logo", "poster", "rating"].includes(current) && (
                 <Select
                   label="Layer font"
@@ -1820,7 +1957,7 @@ export default function Studio({
       {inLibrary && (
         <Library
           owner={member.owner}
-
+          saveOnly={mobile}
           p={p}
           stage={stage}
           ready={
@@ -1853,7 +1990,17 @@ export default function Studio({
           {gallery(true)}
         </Modal>
       )}
-      {modal === "preview" && (
+      {(modal === "preview" || modal === "export") && !src && (
+        <Modal title="Preview unavailable" close={close}>
+          <Text role="alert">
+            Couldn’t prepare this poster. Retry or choose different artwork.
+          </Text>
+          <Button className="primary" onClick={() => preview(modal)}>
+            Retry
+          </Button>
+        </Modal>
+      )}
+      {modal === "preview" && src && (
         <Modal title="Preview" close={close}>
           <Image className="large" src={src} alt="Full poster preview" />
           <Button className="primary" onClick={() => preview("export")}>
@@ -1861,18 +2008,42 @@ export default function Studio({
           </Button>
         </Modal>
       )}
-      {modal === "export" && (
+      {modal === "export" && src && (
         <Modal
           title="Export poster"
           close={() => {
             if (!rendering) close();
           }}
         >
-          <Image className="exportPic" src={src} alt="Export preview" />
-          <Text className="hint">
-            {out.width} × {out.height} px · {size[2]} {note}
-          </Text>
-          <Box className="segment">
+          {mobile ? (
+            <>
+              <div className="exportSummary">
+                <Image className="exportPic" src={src} alt="Export preview" />
+                <div>
+                  <strong>{p.grid ? p.heading : m.title}</strong>
+                  <Text className="hint exportSize" aria-live="polite">
+                    {out.width} × {out.height} px · {size[2]} {note}
+                  </Text>
+                  <button
+                    type="button"
+                    disabled={rendering}
+                    onClick={() => open("preview")}
+                  >
+                    <Eye /> Full preview
+                  </button>
+                </div>
+              </div>
+              <strong className="exportLabel">File format</strong>
+            </>
+          ) : (
+            <>
+              <Image className="exportPic" src={src} alt="Export preview" />
+              <Text className="hint exportSize">
+                {out.width} × {out.height} px · {size[2]} {note}
+              </Text>
+            </>
+          )}
+          <Box className="segment" role="group" aria-label="File format">
             {["png", "jpeg", "webm"].map((k) => (
               <Button
                 key={k}
@@ -1886,10 +2057,19 @@ export default function Studio({
                 aria-pressed={format === k}
                 onClick={() => fileType(k)}
               >
-                {k === "webm" ? "Motion" : k === "png" ? "PNG" : "JPG"}
+                {k === "webm"
+                  ? mobile
+                    ? "Motion (WebM)"
+                    : "Motion"
+                  : k === "png"
+                    ? "PNG"
+                    : "JPG"}
               </Button>
             ))}
           </Box>
+          {mobile && !video && (
+            <strong className="exportLabel">Resolution</strong>
+          )}
           {video ? (
             <>
               <Select
@@ -1907,7 +2087,7 @@ export default function Studio({
               </Text>
             </>
           ) : (
-            <Box className="segment">
+            <Box className="segment" role="group" aria-label="Resolution">
               {["0", "2048", "4096"].map((v, i) => (
                 <Button
                   disabled={rendering}
@@ -1920,31 +2100,38 @@ export default function Studio({
               ))}
             </Box>
           )}
-          <Button
-            disabled={rendering}
-            className="primary"
-            onClick={() => download()}
-          >
-            <Download />
-            {rendering
-              ? "Rendering…"
-              : "Download" +
-                " " +
-                (video ? "WebM" : format === "png" ? "PNG" : "JPG")}
-          </Button>
-          {typeof navigator.share === "function" && (
-            <Button
-              disabled={rendering}
-              className="action"
-              onClick={() => download(true)}
-            >
-              <Share2 /> Share
-            </Button>
-          )}
+          <ExportActions
+            key={format + edge + effect}
+            stage={stage}
+            title={p.grid ? p.heading : m.title}
+            ratio={size[2]}
+            format={format}
+            edge={edge}
+            effect={effect}
+            mobile={mobile}
+            busy={rendering}
+            setBusy={render}
+            close={close}
+            say={say}
+          />
         </Modal>
       )}
       {modal === "more" && (
         <Modal title="Project options" close={close}>
+          {mobile && (
+            <>
+              <Text className="hint">{saved}</Text>
+              <Button
+                className="action narrowPreview"
+                onClick={() => preview("preview")}
+              >
+                <Eye /> Preview
+              </Button>
+              <Button className="action" onClick={() => open("projects")}>
+                <FolderOpen /> Save a copy
+              </Button>
+            </>
+          )}
           <Button className="action" onClick={() => open("presets")}>
             Style presets
           </Button>
@@ -1958,7 +2145,7 @@ export default function Studio({
           >
             Start a custom film
           </Button>
-          <Button className="action" onClick={() => open("reset")}>
+          <Button className="action resetAction" onClick={() => open("reset")}>
             Reset project
           </Button>
           <Text className="hint">
@@ -1978,7 +2165,7 @@ export default function Studio({
             Replace the current project with the sample. Your saved presets will
             stay.
           </Text>
-          <Button className="primary" onClick={clear}>
+          <Button className="dangerAction" onClick={clear}>
             Reset project
           </Button>
         </Modal>

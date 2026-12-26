@@ -34,6 +34,22 @@ try {
   await page.waitForURL("**/login");
   await page.goto(base);
   await layout("landing");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const themes = new Set();
+  for (const subject of ["Desert", "Monochrome", "Type study"]) {
+    await page.getByText(subject, { exact: true }).waitFor();
+    const colors = await page.locator(".publicPage").evaluate((page) => ({
+      background: getComputedStyle(page).backgroundColor,
+      button: getComputedStyle(page.querySelector(".pitch .cta"))
+        .backgroundColor,
+    }));
+    assert.equal(colors.button, "rgb(255, 255, 255)");
+    themes.add(colors.background);
+    await click("Next example");
+  }
+  assert.equal(themes.size, 3);
+  await page.getByText("Desert", { exact: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByText("Get started").click();
   await page.waitForURL("**/signup");
   await page.getByLabel("Password", { exact: true }).waitFor();
@@ -93,30 +109,45 @@ try {
   await layout("first");
   await click("Open dashboard");
   await page.waitForURL("**/dashboard");
-  await page.locator(".tiles img").nth(5).waitFor();
+  await page.locator('.deckStage [data-offset="0"]').waitFor();
   await layout("home");
+  const style = page.locator(".deckControls strong");
+  const original = await style.innerText();
+  await click("Next style");
+  const selected = await style.innerText();
+  assert.notEqual(original, selected);
   await click("Edit sample poster");
   await page.waitForURL("**/editor/*");
   await page.locator("canvas").first().waitFor();
+  const strip = page.getByRole("group", { name: "Quick poster styles" });
+  const active = strip.getByRole("button", { pressed: true });
+  assert.equal(await active.innerText(), selected);
+  await strip.getByRole("button", { name: original, exact: true }).click();
+  assert.equal(await active.innerText(), original);
   await layout("studio");
   await click("Look");
   await click("Layout");
-  await click("Expand canvas");
+  await click("Done");
   await page.getByRole("link", { name: "Filmstrip dashboard" }).click();
   await page.waitForURL("**/dashboard");
   await page.getByText("Continue editing").waitFor();
   await page.goto(base + "/library");
-  await click("Manage projects");
-  await page.getByRole("dialog").waitFor();
+  await click("Saved");
+  await click("Open latest draft");
+  await click("Project options");
+  await click("Save a copy");
+  await page.getByRole("dialog", { name: "Save a copy" }).waitFor();
   await click("Close");
   await page.goto(base + "/settings");
   await layout("settings");
   await page.getByText("@" + name, { exact: true }).waitFor();
-  await page.locator(".cl-userButtonTrigger").waitFor();
+  await page.getByRole("button", { name: "Manage recovery email" }).waitFor();
+  await click("Letterboxd");
   await page.getByLabel(/Letterboxd username/).fill("filmtest");
   await click("Check profile");
   await click("Confirm profile");
   await page.getByText("Letterboxd · @filmtest").waitFor();
+  await click("Profile");
   await click("Sign out");
   await page.waitForURL("**/login", { timeout: 8000 });
   await checkCredentialsForm();
