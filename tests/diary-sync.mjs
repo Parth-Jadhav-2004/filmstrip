@@ -27,7 +27,7 @@ const hooks = registerHooks({
     return next(name, ctx);
   },
 });
-const { syncBatch } = await import("../app/api/diary/archive.ts");
+const { readArchive, syncBatch } = await import("../app/api/diary/archive.ts");
 hooks.deregister();
 
 const feed = () =>
@@ -35,7 +35,7 @@ const feed = () =>
     "<rss><channel><item><link>watch</link><letterboxd:filmTitle>Film</letterboxd:filmTitle><letterboxd:watchedDate>2026-01-01</letterboxd:watchedDate></item></channel></rss>",
   );
 
-async function checkSync(engine, db, createIndex) {
+async function checkSync(engine, db, applyIndex) {
   const query = (sql, args = []) => db.execute({ sql, args });
   const statements = [];
   // PGlite has one connection. Keep concurrent feed requests but serialize
@@ -118,7 +118,24 @@ async function checkSync(engine, db, createIndex) {
     ) INSERT INTO users SELECT 'usr'||i,'','' FROM seq`);
     await query("INSERT INTO diary_profiles SELECT name,name FROM users");
     for (const indexed of [false, true]) {
-      if (indexed) await query(createIndex);
+      if (indexed) {
+        // The previous run populated both archive tables. A failed migration
+        // must leave them readable, with no index to obstruct the retry.
+        const read = () => readArchive(db, "usr1", "USR1", "2026-01", "");
+        const before = await read();
+        assert.equal(before.films.length, 1);
+        assert.ok(before.lastDaily > 0);
+        await assert.rejects(applyIndex(true), /missing_diary_table/);
+        assert.deepEqual(await read(), before);
+        const start = performance.now();
+        await applyIndex();
+        console.log({
+          engine,
+          size,
+          buildMs: (performance.now() - start).toFixed(2),
+        });
+        assert.deepEqual(await read(), before);
+      }
       await query("ANALYZE diary_profiles");
       await query("DELETE FROM diary_entries");
       await query("DELETE FROM diary_sync");
@@ -148,15 +165,65 @@ async function checkSync(engine, db, createIndex) {
     failed: 0,
     next: "usr49004",
   });
-  // Inspect actual SQL for both cursors, archive upsert and completion upsert.
-  const explain = engine === "SQLite" ? "EXPLAIN QUERY PLAN " : "EXPLAIN ";
   assert.equal(statements.length, 9);
-  for (const { sql, args } of [...firstPage, statements[0]]) {
+  const explain = engine === "SQLite" ? "EXPLAIN QUERY PLAN " : "EXPLAIN ";
+  async function checkPlan({ sql, args }) {
     const { rows } = await query(explain + sql, args);
     const plan = rows.map((r) => r.detail ?? r["QUERY PLAN"]).join("\n");
     assert.match(plan, /\bdiary_handle\b/);
     assert.doesNotMatch(plan, /TEMP B-TREE|\bSort\b/);
   }
+  // Check both cursors while enough handles are due to benefit from LIMIT.
+  await checkPlan(firstPage[0]);
+  await checkPlan(statements[0]);
+
+  // Almost all profiles are complete. One owner changes handles and another
+  // has a stale completion. Only the failed feed should need a second try.
+  await query("DELETE FROM diary_sync");
+  await query(
+    "INSERT INTO diary_sync SELECT owner,lower(handle),? FROM diary_profiles",
+    [Date.now()],
+  );
+  await query("UPDATE diary_profiles SET handle='ZZnew' WHERE owner='usr1'");
+  await query("UPDATE diary_sync SET completed=0 WHERE owner='usr49999'");
+  await query("ANALYZE diary_sync");
+  const sparse = [];
+  globalThis.fetch = async (url) => {
+    const user = new URL(url).pathname.split("/")[1];
+    sparse.push(user);
+    return sparse.length === 1 ? new Response(null, { status: 503 }) : feed();
+  };
+  const sparseStart = performance.now();
+  assert.deepEqual(await syncBatch(""), {
+    processed: 2,
+    failed: 1,
+    next: null,
+  });
+  const sparseMs = performance.now() - sparseStart;
+  assert.deepEqual(await syncBatch(""), {
+    processed: 1,
+    failed: 0,
+    next: null,
+  });
+  const completeStart = performance.now();
+  assert.deepEqual(await syncBatch(""), {
+    processed: 0,
+    failed: 0,
+    next: null,
+  });
+  console.log({
+    engine,
+    sparseMs: sparseMs.toFixed(2),
+    allCompleteMs: (performance.now() - completeStart).toFixed(2),
+  });
+  assert.deepEqual(sparse, ["usr49999", "zznew", "usr49999"]);
+  const updated = await readArchive(db, "usr1", "zznew", "2026-01", "");
+  assert.equal(updated.films.length, 1);
+  assert.ok(updated.lastDaily > 0);
+
+  // Explain writes last because libSQL can leave an explained INSERT open.
+  await checkPlan(firstPage[1]);
+  await checkPlan(firstPage[2]);
 }
 
 const sqlite = await connect();
@@ -164,7 +231,13 @@ const index = await sqlite.execute({
   sql: "SELECT sql FROM sqlite_master WHERE type='index' AND name='diary_handle'",
   args: [],
 });
-await checkSync("SQLite", sqlite, index.rows[0].sql);
+const failure = "SELECT * FROM missing_diary_table";
+await checkSync("SQLite", sqlite, (fail) =>
+  sqlite.batch([
+    { sql: index.rows[0].sql, args: [] },
+    ...(fail ? [{ sql: failure, args: [] }] : []),
+  ]),
+);
 
 const pg = new PGlite();
 try {
@@ -178,7 +251,25 @@ try {
     "migrations/20261226045215_diary_handle.sql",
     "utf8",
   );
-  await pg.exec(createIndex);
+  // Amplify runs each migration file in one transaction.
+  const timeouts = async (db) =>
+    (
+      await db.query(
+        "SELECT current_setting('lock_timeout') AS lock_wait, current_setting('statement_timeout') AS statement",
+      )
+    ).rows[0];
+  const initial = await timeouts(pg);
+  const applyIndex = (fail) =>
+    pg.transaction(async (tx) => {
+      await tx.exec(createIndex);
+      assert.deepEqual(await timeouts(tx), {
+        lock_wait: "500ms",
+        statement: "5s",
+      });
+      if (fail) await tx.exec(failure);
+    });
+  await applyIndex();
+  assert.deepEqual(await timeouts(pg), initial);
   const store = postgresStore({
     async connect() {
       return this;
@@ -186,7 +277,7 @@ try {
     release() {},
     query: (sql, args) => pg.query(sql, args),
   });
-  await checkSync("PGlite", store, createIndex);
+  await checkSync("PGlite", store, applyIndex);
 } finally {
   await pg.close();
 }
