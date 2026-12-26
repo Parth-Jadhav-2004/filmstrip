@@ -218,7 +218,7 @@ try {
   assert.equal(totals.hit, 3);
 
   // Reopening the monthly picker reuses public posters, never watch artwork.
-  const choices = new Map();
+  const choices = { galleries: new Map(), matches: new WeakMap() };
   let opens = 0;
   globalThis.fetch = async (url) => {
     assert(url.endsWith("&postersOnly=1"));
@@ -239,6 +239,24 @@ try {
   assert.equal(opens, 3);
   await loadGallery({ ...watch, type: "tv" }, choices);
   assert.equal(opens, 4);
+
+  // Official diary entries can lack a TMDB ID. Retry misses, then reuse
+  // the match only for this watch, including its original poster order.
+  const unknown = { ...watch, id: "", title: "Match", year: "2026" };
+  const match = { ...unknown, id: "42", poster: "main", posters: ["main"] };
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    if (url.includes("?q=")) return Response.json(calls === 1 ? [] : [match]);
+    return Response.json(url.includes("gallery=1") ? compact : match);
+  };
+  assert.equal(await loadGallery(unknown, choices), unknown);
+  const resolved = await loadGallery(unknown, choices);
+  assert.deepEqual(resolved.posters, ["original", "main", ...compact.posters]);
+  assert.deepEqual(await loadGallery(unknown, choices), resolved);
+  assert.equal(calls, 4);
+  await loadGallery({ ...unknown }, choices);
+  assert.equal(calls, 6);
   console.log(
     "Cache, gallery, cooldown, retry, stale results, fallback and telemetry passed",
   );
