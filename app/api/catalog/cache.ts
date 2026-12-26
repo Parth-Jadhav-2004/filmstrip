@@ -132,13 +132,15 @@ export function createCatalog(connect: () => Promise<Database> = database) {
     let pause = 80;
     for (;;) {
       const now = Date.now();
+      // Keep lease and cooldown metadata even when the payload is too old to use.
       const row = (
         await db.execute({
-          sql: "SELECT payload,expires,lease_until,owner FROM catalog_cache WHERE cache_key=?",
-          args: [key],
+          sql: `SELECT CASE WHEN expires > ? THEN payload END AS payload,
+            expires,lease_until,owner FROM catalog_cache WHERE cache_key=?`,
+          args: [now - staleWindow, key],
         })
       ).rows[0];
-      if (row?.payload && Number(row.expires) > now - staleWindow) {
+      if (row?.payload) {
         stale = JSON.parse(String(row.payload));
         if (Number(row.expires) > now || Number(row.lease_until) > now) {
           metric(Number(row.expires) > now ? "hit" : "stale", provider, kind);

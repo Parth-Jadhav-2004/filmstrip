@@ -29,8 +29,10 @@ try {
   await db.exec(
     await readFile("migrations/20261225120000_clerk_identities.sql", "utf8"),
   );
+  let queries = 0;
   const pool = {
     async query(sql, args) {
+      queries++;
       const result = await db.query(sql, args);
       return { rows: result.rows, rowCount: result.affectedRows };
     },
@@ -69,12 +71,17 @@ try {
   const { POST, GET } = await import("../app/api/library/route.ts");
   const { recentProjects } = await import("../app/api/library/projects.ts");
   const { GET: admin } = await import("../app/api/admin/route.ts");
+  const { report } = await import("../app/api/admin/report.ts");
   const { periods, track, recordSync } =
     await import("../app/api/admin/usage.ts");
   const { metric } = await import("../app/api/catalog/cache.ts");
   const { testArchive } = await import("./archive.mjs");
   hooks.deregister();
   authHooks.deregister();
+  const empty = (await report(false)).summary;
+  assert.equal(empty.registered, 0);
+  assert.equal(empty.sync.linked, 0);
+  assert.equal(empty.sync.latest, 0);
   const origin = "http://localhost:3077",
     url = origin + "/api/library";
   async function call(data, status = 200) {
@@ -173,7 +180,9 @@ try {
     metric("hit", "tmdb", "details");
   });
   await recordSync(2);
+  queries = 0;
   const response = await admin(request);
+  assert.equal(queries, 4);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const { summary } = await response.json();
   assert.equal(summary.week.requests, 1);
@@ -187,7 +196,9 @@ try {
       summary.registered >= summary.active,
   );
   assert(!JSON.stringify(summary).includes("user_sample"));
+  queries = 0;
   const quick = await admin(new Request(request.url + "?live=1"));
+  assert.equal(queries, 1);
   assert.equal((await quick.json()).summary, undefined);
   for (const role of ["authenticated", "anon"]) {
     await db.exec("SET ROLE " + role);

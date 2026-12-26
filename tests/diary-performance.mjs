@@ -27,14 +27,14 @@ try {
   await db.exec(
     "INSERT INTO users VALUES ('test','',''); INSERT INTO diary_profiles(owner,handle) VALUES ('test','cinema')",
   );
-  let statements = 0;
+  const calls = [];
   const store = postgresStore({
     async connect() {
       return this;
     },
     release() {},
     async query(sql, args) {
-      if (sql.includes("INSERT INTO diary_entries")) statements++;
+      calls.push(sql.match(/INSERT INTO (\w+)/)?.[1] ?? sql);
       return db.query(sql, args);
     },
   });
@@ -49,7 +49,7 @@ try {
   const samples = [];
   for (let trial = 0; trial < 12; trial++) {
     await db.exec("DELETE FROM diary_entries");
-    statements = 0;
+    calls.length = 0;
     const start = performance.now();
     await saveDiary(store, "Cinema", films, "test");
     const elapsed = performance.now() - start;
@@ -59,22 +59,36 @@ try {
       50,
     );
   }
-  assert.equal(statements, 1);
+  assert.deepEqual(calls, ["diary_entries"]);
   console.log({
-    statements,
+    statements: calls.length,
     medianMs: samples.sort((a, b) => a - b)[4].toFixed(2),
   });
   const large = Array.from({ length: 401 }, (_, i) => ({
     ...films[0],
     link: "batch-" + i,
   }));
-  statements = 0;
+  calls.length = 0;
   await saveDiary(store, "Cinema", large, "test");
-  assert.equal(statements, 3);
+  assert.deepEqual(calls, [
+    "BEGIN",
+    "diary_entries",
+    "diary_entries",
+    "diary_entries",
+    "COMMIT",
+  ]);
   assert.equal(
     (await db.query("SELECT * FROM diary_entries")).rows.length,
     451,
   );
+  calls.length = 0;
+  await saveDiary(store, "Cinema", [], "test");
+  assert.deepEqual(calls, []);
+  await saveDiary(store, "Cinema", []);
+  assert.deepEqual(calls, ["diary_sync"]);
+  calls.length = 0;
+  await saveDiary(store, "Cinema", films);
+  assert.deepEqual(calls, ["BEGIN", "diary_entries", "diary_sync", "COMMIT"]);
 } finally {
   await db.close();
 }
