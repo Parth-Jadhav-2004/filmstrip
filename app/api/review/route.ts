@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
-import { GET as diary } from "../diary/route";
-import { blank, type Film } from "../../model";
+import { publicFeed } from "../diary/feed";
+import { blank } from "../../model";
 
 function metadata(node: DefaultTreeAdapterMap["node"]): string | undefined {
   if (
@@ -48,11 +48,9 @@ export async function GET(req: Request) {
       const base = "https://" + url.hostname + url.pathname;
       const user = review?.[1] || "";
       if (user) {
-        const rss = await diary(
-          new Request("https://localhost/api/diary?user=" + user),
-        );
-        if (rss.ok) {
-          const match = ((await rss.json()) as Film[]).find(
+        const feed = await publicFeed(user, "diary");
+        if (Array.isArray(feed)) {
+          const match = feed.find(
             (f) =>
               f.link &&
               new URL(f.link).pathname.replace(/\/$/, "") ===
