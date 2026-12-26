@@ -12,7 +12,7 @@
 
 ## What you can make
 
-- **Film posters** — Search for a title or pick a watch from your public Letterboxd diary. Add your rating, a favorite line from your review and a personal credit.
+- **Film posters** — Search for a title or pick a watch from your public Letterboxd diary. Add your rating, a favorite line from your review and your username.
 - **Four-film recaps** — Start with your latest four watches or choose your own lineup. Rearrange the films and pick the artwork for each one.
 - **Monthly stories** — See a month of movies as a poster grid or a calendar. Include repeat watches, adjust individual crops and share longer months across multiple slides.
 
@@ -24,7 +24,9 @@
 - Use Premiere for a layered poster with the film’s original logo, adjustable backdrop grading and poster shadow. Pick another logo or switch to title text under Film → Logos.
 - Swap posters and backdrops, upload your own artwork or match the colors to a film still.
 - Move, resize and lock layers. Fine-tune the type, grain and lighting, then save the look as a preset.
-- Resume a draft across devices with automatic cloud saving, or save alternate versions in your library.
+- Work without an account. This browser remembers your Letterboxd username, drafts and saved copies. Clearing site data removes them.
+- Sign in for cloud backup across devices. You can copy local designs to your account and keep the originals in this browser.
+- Link a public Letterboxd diary to an account for daily sync. Without an account, monthly stories use recent public entries seen in this browser and may miss older watches.
 - Export PNGs and JPEGs up to 4K, download a batch as a ZIP or add motion to a poster.
 
 ## On your phone

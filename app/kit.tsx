@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { useClerk } from "@clerk/nextjs";
 import { useState } from "react";
-import type { Member } from "./profile";
+import { guestOwner, type Member } from "./profile";
 import { saveLocal } from "./cloud";
 import type { Project } from "./model";
 import { Brand, useTask } from "./shared";
@@ -23,11 +23,18 @@ export function Portrait({ m }: { m: Member }) {
   return (
     <Avatar className="portrait">
       <AvatarImage src={m.avatar || undefined} alt="" />
-      <AvatarFallback>{m.display[0]?.toUpperCase()}</AvatarFallback>
+      <AvatarFallback>
+        {m.owner === guestOwner && (!m.display || m.display === "Guest") ? (
+          <UserRound aria-hidden size={19} />
+        ) : (
+          m.display[0]?.toUpperCase()
+        )}
+      </AvatarFallback>
     </Avatar>
   );
 }
 export function Bar({ m, path }: { m: Member; path: string }) {
+  const local = m.owner === guestOwner;
   const items = [
     ["dashboard", "Home", House],
     ["library", "Library", LibraryBig],
@@ -63,10 +70,11 @@ export function Bar({ m, path }: { m: Member; path: string }) {
       <SectionLink
         className="profileLink"
         href="/settings"
-        aria-label={"Profile for " + m.display}
+        aria-label={local ? "Profile" : "Profile for " + m.display}
+        aria-current={path === "settings" ? "page" : undefined}
       >
         <Portrait m={m} />
-        <span>{m.display}</span>
+        <span>{local ? "Profile" : m.display}</span>
       </SectionLink>
     </header>
   );
@@ -102,12 +110,18 @@ export function useConfirmation() {
   const [pending, set] = useState<{
     title: string;
     detail: string;
-    destructiveAction?: string;
+    label: string;
+    destructive: boolean;
     resolve: (v: boolean) => void;
   }>();
-  function confirm(title: string, detail: string, destructiveAction?: string) {
+  function confirm(
+    title: string,
+    detail: string,
+    label = "Confirm",
+    destructive = false,
+  ) {
     return new Promise<boolean>((resolve) =>
-      set({ title, detail, destructiveAction, resolve }),
+      set({ title, detail, label, destructive, resolve }),
     );
   }
   function finish(value: boolean) {
@@ -122,10 +136,10 @@ export function useConfirmation() {
           Cancel
         </Button>
         <Button
-          className={pending.destructiveAction ? "dangerAction" : "primary"}
+          className={pending.destructive ? "dangerAction" : "primary"}
           onClick={() => finish(true)}
         >
-          {pending.destructiveAction ?? "Confirm"}
+          {pending.label}
         </Button>
       </div>
     </Modal>

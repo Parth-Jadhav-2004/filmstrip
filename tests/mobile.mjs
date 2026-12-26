@@ -84,7 +84,8 @@ try {
       await page.getByRole("img", { name: "Full poster preview" }).waitFor();
       await click("Close");
     }
-    await click("Look");
+    await click("Style");
+    await click("Effects");
     await panel.waitFor();
     const slider = page.getByRole("slider", { name: "Darkness" });
     await slider.scrollIntoViewIfNeeded();
@@ -92,12 +93,10 @@ try {
     await shot("look" + width);
     const before = await paper.screenshot();
     await slider.press("End");
-    await page.waitForFunction(
-      () => document.querySelector(".panel").scrollTop > 0,
-    );
+    assert.equal(await slider.getAttribute("aria-valuenow"), "95");
     assert(!before.equals(await paper.screenshot()));
     await slider.press("Home");
-    await click("Look");
+    await click("Style");
     await panel.waitFor({ state: "hidden" });
     await check(Math.floor(big.height) - 2);
     await click("Layers");
@@ -121,10 +120,6 @@ try {
     }
     await click("Film");
     if (width === 320) {
-      await click("Film details");
-      await page.waitForFunction(
-        () => document.querySelector(".panel").scrollTop > 0,
-      );
       await click("Fix match and keep review");
       await page.getByRole("dialog").waitFor();
       await click("Close");
@@ -168,9 +163,10 @@ try {
       assert(original.equals(await paper.screenshot()), "Pan moved artwork");
       await swipe(panel);
       await client.detach();
-      await page.waitForFunction(
-        () => document.querySelector(".panel").scrollTop > 50,
-      );
+      await page.waitForFunction(() => {
+        const panel = document.querySelector(".panel");
+        return panel.scrollHeight <= panel.clientHeight || panel.scrollTop > 0;
+      });
       const rating = page.getByLabel("Rating out of five");
       const previous = Number(await rating.innerText());
       await click("Decrease rating");

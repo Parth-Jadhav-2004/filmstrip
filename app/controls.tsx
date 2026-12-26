@@ -50,6 +50,7 @@ export function Modal({
   close: () => void;
   children: ReactNode;
 }) {
+  const content = useRef<HTMLDivElement>(null);
   return (
     <Dialog
       open
@@ -58,6 +59,12 @@ export function Modal({
       }}
     >
       <DialogContent
+        ref={content}
+        onEscapeKeyDown={(event) => {
+          // A nested dialog can have focus before Radix updates its layer stack.
+          if (content.current?.getAttribute("aria-hidden") === "true")
+            event.preventDefault();
+        }}
         closeLabel="Close"
         aria-describedby={undefined}
         className="dialog-content"

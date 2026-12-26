@@ -454,9 +454,6 @@ input[type="color"] {
   justify-content: space-between;
   gap: 10px;
 }
-.settings .intro p {
-  overflow-wrap: anywhere;
-}
 .password {
   position: relative;
 }
@@ -604,11 +601,6 @@ input[type="color"] {
   place-items: center;
   background: #0d0d0d;
   pointer-events: none;
-}
-.settings h2 {
-  border-top: 1px solid #333;
-  margin-top: 15px;
-  padding-top: 24px;
 }
 .destinations {
   gap: clamp(16px, 3vw, 46px);
@@ -842,7 +834,7 @@ input[type="color"] {
 .studio .tools [data-slot="select-trigger"] {
   min-height: 38px;
 }
-.studio .panel button:not(.subtle, .thumb, .media, [data-slot="checkbox"]) {
+.studio .panel button:not(.subtle, .media, [data-slot="checkbox"]) {
   min-height: 38px;
 }
 @media (min-width: 861px) {
@@ -923,7 +915,7 @@ input[type="color"] {
   .studio .tools .row small {
     display: none;
   }
-  .studio .panel button:not(.subtle, .thumb, .media, [data-slot="checkbox"]) {
+  .studio .panel button:not(.subtle, .media, [data-slot="checkbox"]) {
     min-height: 44px;
   }
 
@@ -1154,10 +1146,6 @@ input[type="color"] {
 }
 .studio .topbar .saved {
   margin-left: 10px;
-}
-.studio .thumb {
-  background-color: #0006;
-  background-blend-mode: multiply;
 }
 @media (min-width: 1050px) {
   .studio {

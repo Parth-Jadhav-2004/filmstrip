@@ -48,8 +48,9 @@ export async function monthLog(
   user: string,
   requested: string,
   signal: AbortSignal,
+  guest = false,
 ): Promise<MonthLog> {
-  const key = user.toLowerCase();
+  const key = (guest ? "guest:" : "") + user.toLowerCase();
   const now = new Date();
   const preferred =
     !requested && now.getDate() <= 7 ? adjacent(monthKey(now), -1) : "";
@@ -57,8 +58,10 @@ export async function monthLog(
   let error = "Unable to load diary.";
   try {
     const result = await fetch(
-      "/api/monthly?" +
-        new URLSearchParams({ user, month: requested, preferred }),
+      guest
+        ? "/api/diary?" + new URLSearchParams({ user, view: "monthly" })
+        : "/api/monthly?" +
+            new URLSearchParams({ user, month: requested, preferred }),
       { signal, cache: "no-store" },
     );
     const body = await result.json();

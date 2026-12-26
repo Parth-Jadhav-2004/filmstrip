@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import { request } from "playwright-core";
+import { base } from "./session.mjs";
 
 // A plain API GET misses the handshake triggered by a browser navigation.
 // Use a new cookie jar for each entry point and never log the callback URL.
-const origin = new URL(process.env.BASE_URL || "http://127.0.0.1:3194").origin;
+const origin = new URL(base).origin;
 for (const [entry, destination] of [
   ["/", "/"],
   ["/?test=with%20space&src=homepage", "/?test=with+space&src=homepage"],
   ["/login", "/login"],
   ["/signup", "/signup"],
-  ["/dashboard", "/login"],
+  ["/dashboard", "/dashboard"],
+  ["/library", "/library"],
+  ["/create?poster=1", "/create?poster=1"],
 ]) {
   const client = await request.newContext({ baseURL: origin });
   try {
@@ -25,7 +28,12 @@ for (const [entry, destination] of [
           throw new Error(`Navigation failed for ${entry}`);
         });
       if (response.status() === 200) {
-        assert.equal(url.pathname + url.search, destination);
+        const expected = new URL(destination, origin);
+        assert.equal(url.pathname, expected.pathname);
+        assert.equal(
+          url.searchParams.toString(),
+          expected.searchParams.toString(),
+        );
         assert.match(response.headers()["content-type"], /text\/html/);
         loaded = true;
         break;
@@ -43,7 +51,17 @@ for (const [entry, destination] of [
       assert(Buffer.byteLength(url.search) <= 2048);
     }
     assert(loaded, `${entry} did not finish redirecting`);
-    assert.equal((await client.get("/api/diary")).status(), 401);
+    assert.equal((await client.get("/api/diary")).status(), 400);
+    assert.equal((await client.post("/api/library")).status(), 401);
+    assert.equal((await client.get("/api/monthly")).status(), 401);
+    if (entry === "/") {
+      assert.equal((await client.get("/api/catalog")).status(), 200);
+      assert.equal((await client.get("/api/image")).status(), 404);
+      assert.equal((await client.get("/api/review")).status(), 400);
+      assert.equal((await client.post("/api/diary")).status(), 401);
+      assert.equal((await client.get("/api/admin")).status(), 401);
+      assert.equal((await client.get("/api/library")).status(), 401);
+    }
     console.log(`Fresh visit ${entry} -> ${destination}, signed out`);
   } finally {
     await client.dispose();

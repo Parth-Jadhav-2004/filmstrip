@@ -140,7 +140,7 @@
     gap: 22px;
   }
   .home[data-screen="dashboard"] :is(.homeTitle, .templateShelf),
-  .frame .home .quick button:last-child {
+  .frame .home[data-screen="dashboard"] .quick button:last-child {
     display: none;
   }
   .posterDeck {
@@ -448,6 +448,19 @@
   }
   .frame .home[data-screen="create"] .quick {
     display: grid;
+  }
+  .frame .home[data-screen="create"] .quick button:last-child {
+    order: 0;
+    background: transparent;
+    padding: 14px 0;
+    border-radius: 0;
+    border-top: 1px solid var(--line);
+  }
+  .frame .home[data-screen="create"] .quick .samplePrint {
+    width: 34px;
+    height: auto;
+    transform: none;
+    border-radius: 4px;
   }
   .frame .setup .looks button[aria-pressed="true"] {
     color: var(--accent);
@@ -1074,12 +1087,12 @@
     border-radius: 4px;
   }
   .styleStrip button[aria-pressed="true"] {
-    color: white;
+    color: #ffc86c;
     font-weight: 660;
   }
   .styleStrip button[aria-pressed="true"] img {
     outline-offset: 2px;
-    outline: 2px solid #fff;
+    outline: 2px solid #ffc86c;
   }
   html[data-keyboard] .studio .canvasBox {
     grid-row: 1;
@@ -1272,5 +1285,61 @@
   .posterDeck :is(.chooseFilm, .trySample) {
     height: 44px;
     margin: 0;
+  }
+}
+.studioEntry {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline-start: 24px;
+  font-weight: 550;
+}
+.deviceNotice {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 18px;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.deviceNotice.localLibrary {
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 12px;
+}
+.deviceNotice strong {
+  display: block;
+  color: var(--primary);
+  font-weight: 550;
+}
+@media (min-width: 861px) {
+  .frame .formats .formatCard > span:nth-child(2) {
+    padding-right: 16px;
+  }
+}
+.studioEntry:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.recentWatches .deviceNotice {
+  margin-top: 16px;
+}
+@media (max-width: 860px) {
+  .studioEntry {
+    display: flex;
+    justify-content: center;
+    margin: 6px auto 0;
+    width: fit-content;
+  }
+  .publicPage .mast .row {
+    gap: 4px;
+  }
+  .publicPage .mast .row a {
+    margin: 0;
+    padding-inline: 8px;
+  }
+  .deviceNotice > span {
+    flex-basis: 100%;
   }
 }

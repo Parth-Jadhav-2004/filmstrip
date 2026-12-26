@@ -7,6 +7,7 @@
     "build": "next build",
     "start": "next start",
     "test:studio-preview": "node tests/studio-preview.mjs",
+    "test:guest": "node tests/guest.mjs && node tests/preview-auth.mjs && node tests/local-entries.mjs && node tests/library-render.mjs",
     "typecheck": "tsc --noEmit",
     "test": "node tests/imageProxy.mjs && node tests/onboarding.mjs && node tests/transitions.mjs && node tests/returning.mjs && node tests/cloud.mjs && node tests/fallback.mjs && node tests/workflows.mjs && node tests/mobile.mjs && node tests/artwork.mjs && node tests/editor.mjs && node tests/studio.mjs && node tests/monthApi.mjs && node tests/monthly.mjs && node tests/daily.mjs && node tests/postgres.mjs",
     "test:catalog": "node tests/catalog.mjs",

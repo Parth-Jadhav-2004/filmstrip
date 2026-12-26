@@ -1,5 +1,7 @@
 "use client";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useContext, useEffect, useRef, useState, useMemo } from "react";
+import { GuestDiary } from "./guest";
+import { AccountAction } from "./AccountAction";
 import {
   Anchor,
   Box,
@@ -62,6 +64,7 @@ export default function Monthly({
   pending?: () => Promise<MonthLog> | undefined;
   close: () => void;
 }) {
+  const remember = useContext(GuestDiary);
   const [user, setUser] = useState(handle),
     [credit, setCredit] = useState(initial?.user ?? handle);
   const [log, setLog] = useState(initial);
@@ -229,7 +232,7 @@ export default function Monthly({
     // Studio owns the suggestion. Closing the modal only stops our listener.
     const load =
       request.pending?.() ??
-      monthLog(request.user, request.month, controller.signal);
+      monthLog(request.user, request.month, controller.signal, !!remember);
     load
       .then((result) => {
         if (controller.signal.aborted) return;
@@ -238,7 +241,10 @@ export default function Monthly({
         editPoster(null);
         turn(0);
         setLog(result);
-        if (!request.month) setCredit(result.user);
+        if (!request.month) {
+          setCredit(result.user);
+          if (!handle) remember?.(result.user);
+        }
       })
       .catch((e) => {
         if (!controller.signal.aborted) fail(e.message);
@@ -396,6 +402,11 @@ export default function Monthly({
           Load diary
         </Button>
       </Box>
+      {remember && !handle && (
+        <Text className="hint">
+          This browser remembers the first profile you load for new designs.
+        </Text>
+      )}
     </>
   );
   const controls = log && (
@@ -469,6 +480,7 @@ export default function Monthly({
           {log.source === "saved"
             ? "Showing saved entries. Refresh to try again. Some watches may be missing."
             : "Based on recent public entries seen on this device. Some watches may be missing."}
+          {remember && <AccountAction feature="sync" newTab />}
         </Text>
       )}
     </>

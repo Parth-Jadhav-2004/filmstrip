@@ -27,7 +27,7 @@ type Account = {
   projects: RecordInfo[];
   letterboxd: string;
 };
-import { projectPrefix } from "./profile";
+import { guestOwner, projectPrefix } from "./profile";
 import { requestLibrary } from "./libraryClient";
 import { localEntries, saveLocal, syncItem, syncWarning } from "./cloud";
 function Batch({
@@ -109,6 +109,7 @@ export function Library({
   ready?: boolean;
 }) {
   const prefix = projectPrefix(owner);
+  const guest = owner === guestOwner;
   const [list, local] = useState<Saved[]>([]),
     [account, setAccount] = useState<Account>(),
     [tab, view] = useState("Device");
@@ -166,6 +167,7 @@ export function Library({
     // The viewport may have changed while IndexedDB was writing.
     if (visibleOwner.current === owner) await reload();
     say("Saved locally");
+    if (guest) return;
     try {
       await syncItem(owner, item.id, false);
       say("Saved to cloud");
@@ -222,7 +224,9 @@ export function Library({
             />
             <Text className="hint">
               {ready
-                ? "Your draft stays editable. This copy saves on this device and syncs to your account."
+                ? guest
+                  ? "Your draft stays editable. This copy stays in this browser."
+                  : "Your draft stays editable. This copy saves on this device and syncs to your account."
                 : "Wait for artwork to load and fill every film slot to save a copy."}
             </Text>
             {message && <Text role="status">{message}</Text>}
@@ -250,23 +254,25 @@ export function Library({
       title={stage && !saveOnly ? "Projects" : "Manage saved copies"}
       close={close}
     >
-      <Box className="segment">
-        {["Device", "Account"].map((k) => (
-          <Button
-            key={k}
-            disabled={busy || !!batch.length}
-            aria-pressed={tab === k}
-            onClick={() => {
-              view(k);
-              say("");
-              confirm("");
-              if (k === "Account") run(refresh);
-            }}
-          >
-            {k}
-          </Button>
-        ))}
-      </Box>
+      {!guest && (
+        <Box className="segment">
+          {["Device", "Account"].map((k) => (
+            <Button
+              key={k}
+              disabled={busy || !!batch.length}
+              aria-pressed={tab === k}
+              onClick={() => {
+                view(k);
+                say("");
+                confirm("");
+                if (k === "Account") run(refresh);
+              }}
+            >
+              {k}
+            </Button>
+          ))}
+        </Box>
+      )}
       {message && (
         <Text role="status" className="hint">
           {message}
@@ -297,7 +303,9 @@ export function Library({
               <Text className="hint">
                 {stage
                   ? "Save a named copy to keep it separately from your autosaved draft."
-                  : "No copies on this device. Open a draft to save a copy or check Account for synced copies."}
+                  : guest
+                    ? "No saved copies yet. Open a draft to save a copy."
+                    : "No copies on this device. Open a draft to save a copy or check Account for synced copies."}
               </Text>
               {!stage && (
                 <Button className="action" onClick={resumeDraft ?? close}>

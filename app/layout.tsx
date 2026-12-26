@@ -13,6 +13,9 @@ import "./mobile.css";
 import "./mobile-account.css";
 import "./mobile-tools.css";
 import "./gallery.css";
+import "./workspace-controls.css";
+import "./tool-rail.css";
+import "./profile-settings.css";
 export const metadata = {
   title: "Filmstrip — Poster Studio",
   description:

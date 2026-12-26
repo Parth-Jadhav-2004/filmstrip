@@ -34,7 +34,7 @@ function Landing() {
             <SectionLink href="/login">Log in</SectionLink>
           </Button>
           <Button asChild variant="outline">
-            <SectionLink href="/signup">Sign up</SectionLink>
+            <a href="/library">Library</a>
           </Button>
         </div>
       </header>
@@ -46,14 +46,17 @@ function Landing() {
             <span>framed.</span>
           </h1>
           <p>
-            Make a poster for any film. Search by title or connect your
-            Letterboxd diary for four-film recaps and monthly stories.
+            Search for a film or use your Letterboxd diary to make posters and
+            monthly stories. No account required.
           </p>
           <Button className="cta" asChild>
-            <SectionLink href="/signup">
-              Get started <ArrowRight />
-            </SectionLink>
+            <a href="/create?poster=1">
+              Create a poster <ArrowRight />
+            </a>
           </Button>
+          <a className="studioEntry" href="/dashboard">
+            Open studio
+          </a>
         </div>
         <Prints />
       </main>
@@ -264,7 +267,7 @@ export function Auth({ mode }: { mode: Mode }) {
             <p className="authIntro">
               {login
                 ? "Log in to return to your posters and drafts."
-                : "Keep your posters and drafts together in your library."}
+                : "Back up designs across devices and sync your public diary daily."}
             </p>
           )}
           {step === "start" && recovery && (

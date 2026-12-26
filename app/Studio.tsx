@@ -17,7 +17,7 @@ import {
 import { SectionLink, navigate, clientScreen } from "./navigation";
 import { createDiary, enrich, loadGallery } from "./diary";
 import { CalendarDays, UserRound, LoaderCircle } from "lucide-react";
-import { compose, designUsername, type Member } from "./profile";
+import { compose, designUsername, guestOwner, type Member } from "./profile";
 import { openDraft, saveLocal, syncItem, syncWarning } from "./cloud";
 import { demo, thumbnail } from "./model";
 import { Library } from "./Library";
@@ -39,7 +39,7 @@ import {
   Layers,
   FolderOpen,
   ArrowLeft,
-  ChevronDown,
+  Pencil,
   CloudCheck,
   CircleAlert,
   Film as FilmIcon,
@@ -55,7 +55,6 @@ import {
   Plus,
   Maximize2,
   Search,
-  ArrowRight,
   Star,
   Heart,
   Repeat2,
@@ -118,6 +117,7 @@ type Dialog =
   | "presets"
   | "more"
   | "gallery"
+  | "templates"
   | "reset";
 const fields = {
   title: "Title",
@@ -406,23 +406,31 @@ export default function Studio({
   const restored = useRef<Project | null>(null);
   const [part, setPart] = useState<Part>();
   const [mobile, setMobile] = useState(false);
+  const [touch, setTouch] = useState(false);
   const [collapsed, collapse] = useState(false);
   useEffect(() => {
     const query = matchMedia(mobileEditor);
+    const pointer = matchMedia("(pointer: coarse)");
+    const updatePointer = () => setTouch(pointer.matches);
     const sync = () => {
       setMobile(query.matches);
       collapse(query.matches);
       setPart(undefined);
     };
     sync();
+    updatePointer();
+    pointer.addEventListener("change", updatePointer);
     query.addEventListener("change", sync);
-    return () => query.removeEventListener("change", sync);
+    return () => {
+      query.removeEventListener("change", sync);
+      pointer.removeEventListener("change", updatePointer);
+    };
   }, []);
   const [missing, unavailable] = useState(false);
 
   const [filter, filterBy] = useState("all");
   const [p, update] = useState(() => compose(member, demo)),
-    [tab, go] = useState<Tab>("Film"),
+    [tab, setTab] = useState<Tab>("Film"),
     [slot, focusSlot] = useState(0),
     [mode, choose] = useState<Media>("still");
   const [modal, open] = useState<Dialog | null>(null),
@@ -447,11 +455,29 @@ export default function Studio({
     idx = p.grid ? slot : 0,
     m = p.films[idx],
     size = sizes[s.size];
-  const filmDetails = useRef<HTMLDivElement>(null);
+  const sections = {
+    Film: ["Details", "Artwork", "Diary"],
+    Layout: p.grid
+      ? ["Canvas", "Backdrop"]
+      : ["Templates", "Canvas", "Framing"],
+    Style: ["Colors", "Fonts", "Effects"],
+    Text: p.grid
+      ? ["Recap", "Visibility"]
+      : ["Details", "Review", "Visibility"],
+    Layers: ["Position", "Appearance", "Options"],
+  }[tab];
+  const [section, selectSection] = useState("");
+  const activeSection = sections.includes(section) ? section : sections[0];
+  const shown = (name: string) => !mobile || activeSection === name;
+  function go(next: Tab) {
+    setTab(next);
+    selectSection("");
+  }
+  const strip = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!collapsed) panel.current?.scrollTo({ top: 0 });
-  }, [collapsed]);
+  }, [collapsed, activeSection, tab]);
   const selectedStyle = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     selectedStyle.current?.scrollIntoView({
@@ -613,6 +639,7 @@ export default function Studio({
   const video = format === "webm",
     out = resolution(size[0], size[1], video ? "0" : edge);
   const handle = member.handle;
+  const guest = member.owner === guestOwner;
   const username = designUsername(member);
   const [suggestion, recommend] = useState<MonthLog>();
   const pendingStory = useRef<{
@@ -627,7 +654,7 @@ export default function Studio({
     function refresh() {
       if (Date.now() - checked < 5 * 60_000) return;
       checked = Date.now();
-      const promise = monthLog(handle, "", controller.signal);
+      const promise = monthLog(handle, "", controller.signal, guest);
       pendingStory.current = { user: handle, promise };
       promise
         .then((log) => {
@@ -647,7 +674,7 @@ export default function Studio({
       pendingStory.current = null;
       window.removeEventListener("focus", refresh);
     };
-  }, [handle]);
+  }, [handle, guest]);
   const recommended = suggestion?.user === handle ? suggestion : undefined;
   const inLibrary = modal === "projects";
 
@@ -713,7 +740,8 @@ export default function Studio({
             ...data.project,
             style: restoreStyle(data.project.style, data.version),
           };
-          if (data.revision || data.pending) restored.current = initial;
+          if ((guest && data.thumb) || data.revision || data.pending)
+            restored.current = initial;
           update(initial);
           if (data.project.grid || !data.project.films[0].still)
             choose("poster");
@@ -835,9 +863,11 @@ export default function Studio({
     const readyToSync =
       !resolving && (restored.current === p || waitingForDetails.current);
     waitingForDetails.current = resolving;
-    const cloud = setTimeout(upload, readyToSync ? 0 : 1100);
+    const cloud = guest
+      ? undefined
+      : setTimeout(upload, readyToSync ? 0 : 1100);
     window.addEventListener("pagehide", write);
-    window.addEventListener("online", upload);
+    if (!guest) window.addEventListener("online", upload);
     return () => {
       active = false;
       clearTimeout(timer);
@@ -1078,6 +1108,20 @@ export default function Studio({
       : mode === "logo"
         ? logo
         : m[mode];
+  useEffect(() => {
+    const row = strip.current;
+    if (!row || collapsed) return;
+    const active = row.querySelector<HTMLElement>('[aria-pressed="true"]');
+    if (!active) {
+      row.scrollLeft = 0;
+      return;
+    }
+    const bounds = row.getBoundingClientRect();
+    const item = active.getBoundingClientRect();
+    if (item.left < bounds.left + 3 || item.right > bounds.right - 3)
+      row.scrollLeft +=
+        item.left - bounds.left - (bounds.width - item.width) / 2;
+  }, [mode, selectedArt, tab, collapsed, activeSection, mobile, s.template]);
   function gallery(all: boolean) {
     const items = list
       .map((url, index) => ({ url, index }))
@@ -1090,7 +1134,7 @@ export default function Studio({
     if (!all && active && active.index >= 6) visible[5] = active;
     return (
       <>
-        {all && (
+        {all && list.some((url) => m.languages?.[url]) && (
           <Select
             aria-label="Artwork language"
             value={filter}
@@ -1117,7 +1161,10 @@ export default function Studio({
             ]}
           />
         )}
-        <Box className={"gallery " + mode + (all ? " expanded" : "")}>
+        <Box
+          ref={all ? undefined : strip}
+          className={"gallery " + mode + (all ? " expanded" : "")}
+        >
           {visible.map(({ url, index }) => (
             <Button
               key={index}
@@ -1192,54 +1239,76 @@ export default function Studio({
       aria-label="Export preview"
     />
   );
-  const diaryActions = tab === "Film" && (
-    <>
-      <Button className="import action" onClick={() => open("import")}>
-        {mobile ? (
-          <FilmIcon />
-        ) : (
-          <Image src={letterboxdMark} alt="" width={34} />
-        )}
-        {handle ? "Browse diary" : "Import from Letterboxd"} <ArrowRight />
+  const diaryActions = (
+    <div className="diaryTools">
+      <Button
+        className="import"
+        aria-label={handle ? "Browse diary" : "Import from Letterboxd"}
+        onClick={() => open("import")}
+      >
+        <Image src={letterboxdMark} alt="" width={28} />
+        {mobile
+          ? handle
+            ? "Browse diary"
+            : "Import from Letterboxd"
+          : handle
+            ? "Browse diary"
+            : "Import diary"}
       </Button>
-      <Box className="diaryActions">
-        {handle ? (
-          <Button
-            className="action latest"
-            aria-label="Replace with latest film"
-            onClick={latest}
-          >
-            <FilmIcon />
-            <Box component="span">
-              Replace with
-              <Text component="small">latest film</Text>
-            </Box>
-          </Button>
-        ) : (
-          <Button className="action" onClick={() => leave("/settings")}>
-            <UserRound />
-            Link Letterboxd
-          </Button>
-        )}
+      {handle ? (
         <Button
-          className={recommended ? "action latest" : "action"}
-          aria-label="Monthly Story"
-          onClick={() => open("monthly")}
+          aria-label="Replace with latest film"
+          title="Replace with latest film"
+          onClick={latest}
         >
-          <CalendarDays />
-          <Box component="span">
-            {recommended ? "Suggested story" : "Monthly Story"}
-            {recommended && (
-              <Text component="small">
-                {monthName(recommended.month, false)} ·{" "}
-                {recommended.films.length}{" "}
-                {recommended.films.length === 1 ? "watch" : "watches"}
-              </Text>
-            )}
-          </Box>
+          <FilmIcon />
+          Latest film
         </Button>
-      </Box>
-    </>
+      ) : (
+        <Button
+          aria-label="Link Letterboxd"
+          onClick={() => leave("/settings#letterboxd")}
+        >
+          <UserRound />
+          {mobile ? "Link Letterboxd" : "Link diary"}
+        </Button>
+      )}
+      <Button aria-label="Monthly Story" onClick={() => open("monthly")}>
+        {(!recommended || mobile) && <CalendarDays />}
+        {recommended && mobile ? "Suggested story" : "Monthly story"}
+        {recommended && (
+          <small>
+            {monthName(recommended.month, false)}
+            {mobile &&
+              ` · ${recommended.films.length} ${recommended.films.length === 1 ? "watch" : "watches"}`}
+          </small>
+        )}
+      </Button>
+    </div>
+  );
+  const templateOptions = (all: boolean) => (
+    <div
+      ref={all ? undefined : strip}
+      className={all ? "templatePicker" : "layouts templateStrip"}
+    >
+      {templates.map((t) => (
+        <Button
+          key={t}
+          aria-pressed={s.template === t}
+          onClick={() => {
+            if (s.template !== t) patch(templateStyle(s, t));
+            if (all) close();
+          }}
+        >
+          <img
+            loading="lazy"
+            src={"/templates/" + t.toLowerCase() + ".webp"}
+            alt=""
+          />
+          {t}
+        </Button>
+      ))}
+    </div>
   );
   const historyActions = (
     <>
@@ -1394,16 +1463,38 @@ export default function Studio({
             ))}
           </div>
         )}
-        <Box component="nav" aria-label="Editor tools">
+        <Box
+          component="nav"
+          aria-label="Editor tools"
+          onKeyDown={(event) => {
+            const buttons = Array.from(
+              event.currentTarget.querySelectorAll("button"),
+            );
+            const index = buttons.indexOf(event.target as HTMLButtonElement);
+            if (index < 0) return;
+            const next = {
+              ArrowRight: index + 1,
+              ArrowDown: index + 1,
+              ArrowLeft: index - 1,
+              ArrowUp: index - 1,
+              Home: 0,
+              End: buttons.length - 1,
+            }[event.key];
+            if (next === undefined) return;
+            event.preventDefault();
+            buttons[(next + buttons.length) % buttons.length].focus();
+          }}
+        >
           {(Object.keys(tabs) as Tab[]).map((key) => {
-            if (mobile && key === "Layout") return null;
-            const look = mobile && key === "Style";
-            const active = key === tab || (look && tab === "Layout");
+            const active = key === tab;
             const Icon = tabs[key];
             return (
               <Button
                 key={key}
                 aria-pressed={active && !collapsed}
+                aria-controls="tool-panel"
+                aria-expanded={active && !collapsed}
+                tabIndex={active ? 0 : -1}
                 onClick={() => {
                   if (key === "Layers" && !editingLayers) {
                     setPart(
@@ -1417,442 +1508,521 @@ export default function Studio({
                 }}
               >
                 <Icon />
-                {look ? "Look" : key}
+                {key}
               </Button>
             );
           })}
         </Box>
-        <Box className="panel" key={tab} ref={panel}>
-          {mobile && (tab === "Style" || tab === "Layout") && (
-            <Box className="segment">
-              {(["Style", "Layout"] as const).map((t) => (
-                <Button key={t} aria-pressed={tab === t} onClick={() => go(t)}>
-                  {t}
+        <Box
+          className="panel"
+          id="tool-panel"
+          data-tool={tab}
+          key={tab}
+          ref={panel}
+        >
+          <Box className="toolHeading">{tab}</Box>
+          {mobile && (
+            <div
+              className="toolSections"
+              role="group"
+              aria-label={tab + " tools"}
+            >
+              {sections.map((name) => (
+                <Button
+                  key={name}
+                  aria-pressed={activeSection === name}
+                  onClick={() => selectSection(name)}
+                >
+                  {name}
                 </Button>
               ))}
-            </Box>
+            </div>
           )}
-          <Box className="toolHeading">{tab}</Box>
           {tab === "Film" && (
             <>
-              <Box className="segment">
-                <Button
-                  aria-pressed={!p.grid}
-                  onClick={() => {
-                    change({ grid: false });
-                    focusSlot(0);
-                    choose("still");
-                  }}
-                >
-                  <RectangleVertical />
-                  Single film
-                </Button>
-                <Button
-                  aria-pressed={p.grid}
-                  onClick={() => {
-                    change({ grid: true });
-                    choose("poster");
-                  }}
-                >
-                  <Grid2X2 />
-                  4-film grid
-                </Button>
-              </Box>
-              {p.grid && (
-                <Box className="slots">
-                  {p.films.map((f, i) => (
+              {shown("Details") && (
+                <>
+                  <Box className="segment">
                     <Button
-                      key={i}
-                      aria-pressed={idx === i}
-                      onClick={() => focusSlot(i)}
-                    >
-                      {f.poster ? (
-                        <Image alt={f.title} src={art(f.poster)} />
-                      ) : (
-                        "＋ " + (i + 1)
-                      )}
-                    </Button>
-                  ))}
-                  <Button
-                    aria-label="Swap with next slot"
-                    onClick={() => {
-                      let films = p.films.slice();
-                      let next = (idx + 1) % 4;
-                      [films[idx], films[next]] = [films[next], films[idx]];
-                      change({ films });
-                      focusSlot(next);
-                    }}
-                  >
-                    <ArrowLeftRight />
-                  </Button>
-                </Box>
-              )}
-              <div className="filmActions">
-                <Button className="search" onClick={() => open("search")}>
-                  <Search />
-                  {mobile
-                    ? m.title
-                      ? "Change film"
-                      : "Find a film"
-                    : "Search films or TV shows\u2026"}
-                </Button>
-                {mobile && (
-                  <Button
-                    className="filmDetailsLink"
-                    onClick={() => {
-                      filmDetails.current?.focus({ preventScroll: true });
-                      filmDetails.current?.scrollIntoView({ block: "start" });
-                    }}
-                  >
-                    Film details <ChevronDown />
-                  </Button>
-                )}
-              </div>
-              {!mobile && diaryActions}
-              {!mobile && <Divider />}
-              <Box
-                className="selected"
-                ref={filmDetails}
-                tabIndex={mobile ? -1 : undefined}
-              >
-                {m.poster ? (
-                  <Image src={art(m.poster)} alt={m.title + " poster"} />
-                ) : (
-                  <FilmIcon />
-                )}
-                <Box>
-                  <Title order={2}>{m.title || "Choose a film"}</Title>
-                  <Text>
-                    {[m.year, duration(m.runtime)]
-                      .filter(Boolean)
-                      .join("  ·  ")}
-                  </Text>
-                  <Box component="small">
-                    {m.director && "Dir. " + m.director}
-                  </Box>
-                </Box>
-                <Button
-                  className="icon"
-                  aria-label="Edit details"
-                  onClick={() => go("Text")}
-                >
-                  <ChevronRight />
-                </Button>
-              </Box>
-              {m.title && (
-                <Button className="subtle match" onClick={() => open("match")}>
-                  <ArrowLeftRight />
-                  {mobile ? "Fix match and keep review" : "Change film match"}
-                </Button>
-              )}
-              <Box className="row rating">
-                {mobile ? (
-                  <Box
-                    className="ratingStepper"
-                    role="group"
-                    aria-label="Film rating"
-                  >
-                    <Button
-                      className="icon"
-                      aria-label="Decrease rating"
-                      disabled={!m.rating}
-                      onClick={() =>
-                        film({ rating: Math.max(0, m.rating - 0.5) })
-                      }
-                    >
-                      <Minus />
-                    </Button>
-                    <output aria-label="Rating out of five">
-                      <Star />
-                      {m.rating ? m.rating.toFixed(1) : "—"}
-                    </output>
-                    <Button
-                      className="icon"
-                      aria-label="Increase rating"
-                      disabled={m.rating >= 5}
-                      onClick={() =>
-                        film({ rating: Math.min(5, (m.rating || 0) + 0.5) })
-                      }
-                    >
-                      <Plus />
-                    </Button>
-                  </Box>
-                ) : (
-                  <Rating
-                    value={m.rating}
-                    change={(v) => film({ rating: v })}
-                  />
-                )}
-                <Box className="row">
-                  <Button
-                    className="icon heart"
-                    aria-label="Like"
-                    aria-pressed={m.liked}
-                    onClick={() => film({ liked: !m.liked })}
-                  >
-                    <Heart />
-                    {mobile && <span>Like</span>}
-                  </Button>
-                  <Button
-                    className="icon"
-                    aria-label="Rewatch"
-                    aria-pressed={m.rewatch}
-                    onClick={() => film({ rewatch: !m.rewatch })}
-                  >
-                    <Repeat2 />
-                    {mobile && <span>Rewatch</span>}
-                  </Button>
-                </Box>
-              </Box>
-              {mobile && diaryActions}
-              <Divider />
-              <Box className="row">
-                <Title order={3}>Artwork</Title>
-                <UploadButton
-                  className="upload"
-                  accept="image/jpeg,image/png,image/webp"
-                  onFile={upload}
-                >
-                  Upload
-                </UploadButton>
-              </Box>
-              {!p.grid && (
-                <Box className="media">
-                  {(Object.keys(media) as Media[]).map((k) => (
-                    <Button
-                      key={k}
-                      aria-pressed={mode === k}
+                      aria-pressed={!p.grid}
                       onClick={() => {
-                        choose(k);
-                        void moreArt();
+                        change({ grid: false });
+                        focusSlot(0);
+                        choose("still");
                       }}
                     >
-                      {media[k]}
+                      <RectangleVertical />
+                      Single film
                     </Button>
-                  ))}
-                </Box>
+                    <Button
+                      aria-pressed={p.grid}
+                      onClick={() => {
+                        change({ grid: true });
+                        choose("poster");
+                      }}
+                    >
+                      <Grid2X2 />
+                      4-film grid
+                    </Button>
+                  </Box>
+                  {p.grid && (
+                    <Box className="slots">
+                      {p.films.map((f, i) => (
+                        <Button
+                          key={i}
+                          aria-pressed={idx === i}
+                          aria-label={
+                            f.title
+                              ? `Film ${i + 1}: ${f.title}`
+                              : `Add film ${i + 1}`
+                          }
+                          onClick={() => {
+                            focusSlot(i);
+                            if (!f.title) open("search");
+                          }}
+                        >
+                          {f.poster ? (
+                            <Image alt={f.title} src={art(f.poster)} />
+                          ) : (
+                            f.title || "＋ " + (i + 1)
+                          )}
+                        </Button>
+                      ))}
+                      <Button
+                        aria-label="Swap with next slot"
+                        onClick={() => {
+                          let films = p.films.slice();
+                          let next = (idx + 1) % 4;
+                          [films[idx], films[next]] = [films[next], films[idx]];
+                          change({ films });
+                          focusSlot(next);
+                        }}
+                      >
+                        <ArrowLeftRight />
+                      </Button>
+                    </Box>
+                  )}
+                  <Box className="selected">
+                    {!mobile && m.still && (
+                      <img
+                        className="filmScene"
+                        src={thumbnail(m.still)}
+                        alt=""
+                      />
+                    )}
+                    {mobile && p.grid ? null : m.poster ? (
+                      <Image src={art(m.poster)} alt={m.title + " poster"} />
+                    ) : (
+                      <FilmIcon />
+                    )}
+                    <div
+                      className="filmTitle"
+                      title={[m.title, m.year, m.director]
+                        .filter(Boolean)
+                        .join(" · ")}
+                    >
+                      <Title order={2}>{m.title || "Choose a film"}</Title>
+                      <p>
+                        {[m.year, duration(m.runtime)]
+                          .filter(Boolean)
+                          .join(" · ")}
+                      </p>
+                      {!mobile && m.director && <p>{m.director}</p>}
+                    </div>
+                    <Button
+                      className="search"
+                      aria-label={m.title ? "Change film" : "Find a film"}
+                      onClick={() => open("search")}
+                    >
+                      <Search />
+                      {m.title ? "Change" : "Search"}
+                    </Button>
+                  </Box>
+                  <Box className="row rating">
+                    {mobile || touch ? (
+                      <Box
+                        className="ratingStepper"
+                        role="group"
+                        aria-label="Film rating"
+                      >
+                        <Button
+                          className="icon"
+                          aria-label="Decrease rating"
+                          disabled={!m.rating}
+                          onClick={() =>
+                            film({ rating: Math.max(0, m.rating - 0.5) })
+                          }
+                        >
+                          <Minus />
+                        </Button>
+                        <output aria-label="Rating out of five">
+                          <Star />
+                          {m.rating ? m.rating.toFixed(1) : "—"}
+                        </output>
+                        <Button
+                          className="icon"
+                          aria-label="Increase rating"
+                          disabled={m.rating >= 5}
+                          onClick={() =>
+                            film({ rating: Math.min(5, (m.rating || 0) + 0.5) })
+                          }
+                        >
+                          <Plus />
+                        </Button>
+                      </Box>
+                    ) : (
+                      <Rating
+                        value={m.rating}
+                        change={(v) => film({ rating: v })}
+                      />
+                    )}
+                    <Box className="row">
+                      <Button
+                        className="icon heart"
+                        aria-label="Like"
+                        aria-pressed={m.liked}
+                        onClick={() => film({ liked: !m.liked })}
+                      >
+                        <Heart />
+                        {mobile && <span>Like</span>}
+                      </Button>
+                      <Button
+                        className="icon"
+                        aria-label="Rewatch"
+                        aria-pressed={m.rewatch}
+                        onClick={() => film({ rewatch: !m.rewatch })}
+                      >
+                        <Repeat2 />
+                        {mobile && <span>Rewatch</span>}
+                      </Button>
+                    </Box>
+                  </Box>
+                  <div className="filmLinks">
+                    <Button onClick={() => go("Text")}>
+                      <Pencil />
+                      Edit details
+                    </Button>
+                    {m.title && (
+                      <Button
+                        aria-label={
+                          mobile
+                            ? "Fix match and keep review"
+                            : "Change film match"
+                        }
+                        onClick={() => open("match")}
+                      >
+                        <ArrowLeftRight />
+                        Fix match
+                      </Button>
+                    )}
+                  </div>
+                </>
               )}
-              {mode === "logo" && logo && (
-                <Button
-                  className="action"
-                  onClick={() => film({ logo: "", preferText: true })}
-                >
-                  Use title text
-                </Button>
-              )}
-              {gallery(false)}
-              {canLoadArt && (
-                <Button
-                  className="all"
-                  disabled={loadingArt}
-                  onClick={() => moreArt()}
-                >
-                  {loadingArt ? "Loading artwork…" : "Load more artwork"}
-                </Button>
-              )}
-              {!list.length && !canLoadArt && (
-                <Text className="hint">
-                  No {media[mode].toLowerCase()} available. Upload your own
-                  image above.
-                </Text>
-              )}
-              {(list.length > 6 || list.some((u) => m.languages?.[u])) && (
-                <Button
-                  className="all"
-                  onClick={() => {
-                    filterBy("all");
-                    open("gallery");
-                  }}
-                >
-                  View all {list.length} {media[mode].toLowerCase()}{" "}
-                  <ChevronRight />
-                </Button>
+              {shown("Diary") && diaryActions}
+              {shown("Artwork") && (
+                <>
+                  <Box className="row artworkTitle">
+                    {!mobile && <Title order={3}>Artwork</Title>}
+                    {list.length > 0 && (
+                      <Button
+                        aria-label={
+                          "View all " +
+                          list.length +
+                          " " +
+                          media[mode].toLowerCase()
+                        }
+                        onClick={() => {
+                          filterBy("all");
+                          open("gallery");
+                        }}
+                      >
+                        View all ({list.length})
+                      </Button>
+                    )}
+                    <UploadButton
+                      className="upload"
+                      accept="image/jpeg,image/png,image/webp"
+                      onFile={upload}
+                    >
+                      Upload
+                    </UploadButton>
+                  </Box>
+                  {!p.grid && (
+                    <Box className="media">
+                      {(Object.keys(media) as Media[]).map((k) => (
+                        <Button
+                          key={k}
+                          aria-pressed={mode === k}
+                          onClick={() => {
+                            choose(k);
+                            void moreArt();
+                          }}
+                        >
+                          {media[k]}
+                        </Button>
+                      ))}
+                    </Box>
+                  )}
+                  {mode === "logo" && logo && (
+                    <Button
+                      className="action"
+                      onClick={() => film({ logo: "", preferText: true })}
+                    >
+                      Use title text
+                    </Button>
+                  )}
+                  {gallery(false)}
+                  {canLoadArt && (
+                    <Button
+                      className="all"
+                      disabled={loadingArt}
+                      onClick={() => moreArt()}
+                    >
+                      {loadingArt ? "Loading artwork…" : "Load more artwork"}
+                    </Button>
+                  )}
+                  {!list.length && !canLoadArt && (
+                    <Text className="hint">
+                      No {media[mode].toLowerCase()} available. Upload your own
+                      image above.
+                    </Text>
+                  )}
+                </>
               )}
             </>
           )}
 
           {tab === "Layout" && (
             <>
-              <Title order={3}>Canvas size</Title>
-              <Box className="layouts">
-                {Object.entries(sizes).map(([k, v]) => (
-                  <Button
-                    aria-pressed={s.size === k}
-                    key={k}
-                    onClick={() =>
-                      patch({ size: k as Style["size"], ...positions })
-                    }
-                  >
-                    <Box
-                      component="span"
-                      style={{ aspectRatio: v[0] / v[1], height: 26 }}
-                    />
-                    {k} {v[2]}
-                  </Button>
-                ))}
-              </Box>
-              <Divider />
-              {p.grid ? (
+              {shown("Canvas") && (
                 <>
-                  <Title order={3}>Recap backdrop</Title>
-                  <UploadButton
-                    className="action"
-                    accept="image/jpeg,image/png,image/webp"
-                    onFile={(file) => upload(file, true)}
-                  >
-                    Upload backdrop
-                  </UploadButton>
-                  {m.still && (
-                    <Button
-                      className="action"
-                      onClick={() => change({ gridBackground: m.still })}
-                    >
-                      Use selected film backdrop
-                    </Button>
-                  )}
-                  {p.gridBackground && (
-                    <>
-                      {range("zoom", "Background zoom", 100, 260, 100)}
+                  <Title order={3}>Canvas size</Title>
+                  <Box className="layouts sizes">
+                    {Object.entries(sizes).map(([k, v]) => (
                       <Button
-                        className="subtle"
-                        onClick={() => change({ gridBackground: "" })}
-                      >
-                        Remove backdrop
-                      </Button>
-                    </>
-                  )}
-                  <Text className="hint">
-                    Wide displays four films in a row. Other formats use two
-                    rows of two. Edit headings in Text.
-                  </Text>
-                </>
-              ) : (
-                <>
-                  <Title order={3}>Template</Title>
-                  <Box className="layouts">
-                    {templates.map((t) => (
-                      <Button
-                        aria-pressed={s.template === t}
-                        key={t}
-                        onClick={() => patch(templateStyle(s, t))}
+                        aria-pressed={s.size === k}
+                        key={k}
+                        onClick={() =>
+                          patch({ size: k as Style["size"], ...positions })
+                        }
                       >
                         <Box
-                          className={"thumb thumb--" + t.toLowerCase()}
-                          style={{
-                            backgroundImage:
-                              "url(" + art(m.still || m.poster) + ")",
-                          }}
-                        >
-                          {usesPoster(t) && m.poster && (
-                            <Image alt="" src={art(m.poster)} />
-                          )}
-                          <Box component="b">{m.title}</Box>
-                        </Box>
-                        {t}
+                          component="span"
+                          style={{ aspectRatio: v[0] / v[1], height: 26 }}
+                        />
+                        <strong>{k}</strong>
+                        <small>{v[2]}</small>
                       </Button>
                     ))}
                   </Box>
-                  <Divider />
-                  <Box className="row">
-                    <Title order={3}>Framing</Title>
-                    <Button
-                      className="subtle"
-                      onClick={() => patch({ ...positions, scale: 1 })}
+                </>
+              )}
+              {p.grid ? (
+                shown("Backdrop") && (
+                  <>
+                    <Title order={3}>Recap backdrop</Title>
+                    <UploadButton
+                      className="action"
+                      accept="image/jpeg,image/png,image/webp"
+                      onFile={(file) => upload(file, true)}
                     >
-                      <RotateCcw />
-                      Reset
-                    </Button>
-                  </Box>
-                  <Text className="hint">
-                    Drag the image or title block directly on the canvas.
-                  </Text>
-                  {range("zoom", "Background zoom", 100, 260, 100)}
-                  {usesPoster(s.template) &&
-                    range("posterScale", "Poster size", 50, 140, 100)}
-                  {range("scale", "Title size", 55, 100, 100)}
+                      Upload backdrop
+                    </UploadButton>
+                    {m.still && (
+                      <Button
+                        className="action"
+                        onClick={() => change({ gridBackground: m.still })}
+                      >
+                        Use selected film backdrop
+                      </Button>
+                    )}
+                    {p.gridBackground && (
+                      <>
+                        {range("zoom", "Background zoom", 100, 260, 100)}
+                        <Button
+                          className="subtle"
+                          onClick={() => change({ gridBackground: "" })}
+                        >
+                          Remove backdrop
+                        </Button>
+                      </>
+                    )}
+                    <Text className="hint">
+                      Wide displays four films in a row. Other formats use two
+                      rows of two. Edit headings in Text.
+                    </Text>
+                  </>
+                )
+              ) : (
+                <>
+                  {shown("Templates") && (
+                    <>
+                      <Box className="row">
+                        <Title order={3}>
+                          {mobile ? s.template : "Templates"}
+                        </Title>
+                        <Button
+                          className="subtle"
+                          onClick={() => open("templates")}
+                        >
+                          <Grid2X2 />
+                          View all ({templates.length})
+                        </Button>
+                      </Box>
+                      {templateOptions(false)}
+                    </>
+                  )}
+                  {shown("Framing") && (
+                    <>
+                      <Box className="row">
+                        {mobile ? (
+                          <Text className="hint">
+                            Drag the image or title on the poster.
+                          </Text>
+                        ) : (
+                          <Title order={3}>Framing</Title>
+                        )}
+                        <Button
+                          className="subtle"
+                          onClick={() => patch({ ...positions, scale: 1 })}
+                        >
+                          <RotateCcw />
+                          Reset
+                        </Button>
+                      </Box>
+                      {!mobile && (
+                        <Text className="hint">
+                          Drag the image or title block directly on the canvas.
+                        </Text>
+                      )}
+                      {range("zoom", "Background zoom", 100, 260, 100)}
+                      {usesPoster(s.template) &&
+                        range("posterScale", "Poster size", 50, 140, 100)}
+                      {range("scale", "Title size", 55, 100, 100)}
+                    </>
+                  )}
                 </>
               )}
             </>
           )}
           {tab === "Style" && (
             <>
-              <Box className="row">
-                <Title order={3}>Colors</Title>
-                <Button className="subtle" onClick={colors}>
-                  <ImageIcon />
-                  Match artwork
-                </Button>
-              </Box>
-              <Box className="colors">
-                {(["base", "color", "accent"] as const).map((k, i) => (
-                  <ColorInput
-                    key={k}
-                    label={["Base", "Text", "Stars"][i]}
-                    value={s[k]}
-                    onChange={(color) => {
-                      if (/^#[a-f0-9]{6}$/i.test(color))
-                        patch({ [k]: color }, true);
-                    }}
-                  />
-                ))}
-              </Box>
-              <Divider />
-              <Title order={3}>Title font</Title>
-              <Box className="layouts">
-                {fonts.map((f) => (
-                  <Button
-                    key={f}
-                    style={{ fontFamily: f, fontSize: 18 }}
-                    aria-pressed={s.font === f}
-                    onClick={() => patch({ font: f })}
+              {shown("Colors") && (
+                <>
+                  <Box className="row">
+                    <Title order={3}>Palette</Title>
+                    <Button className="subtle" onClick={colors}>
+                      <ImageIcon />
+                      Match artwork
+                    </Button>
+                  </Box>
+                  <Box className="colors">
+                    {(["base", "color", "accent"] as const).map((k, i) => (
+                      <ColorInput
+                        key={k}
+                        label={["Base", "Text", "Stars"][i]}
+                        value={s[k]}
+                        onChange={(color) => {
+                          if (/^#[a-f0-9]{6}$/i.test(color))
+                            patch({ [k]: color }, true);
+                        }}
+                      />
+                    ))}
+                  </Box>
+                </>
+              )}
+              {shown("Fonts") && (
+                <>
+                  {!mobile && <Title order={3}>Title font</Title>}
+                  <Box
+                    className="layouts fontChoices"
+                    role="group"
+                    aria-label="Title font"
                   >
-                    {f.replace(" Variable", "")}
+                    {fonts.map((f) => (
+                      <Button
+                        key={f}
+                        style={{ fontFamily: f, fontSize: 18 }}
+                        aria-pressed={s.font === f}
+                        onClick={() => patch({ font: f })}
+                      >
+                        {f.replace(" Variable", "")}
+                      </Button>
+                    ))}
+                  </Box>
+                  {!p.grid && range("reviewSize", "Review text", 65, 150, 100)}
+                </>
+              )}
+              {shown("Effects") && (
+                <>
+                  {!mobile && <Title order={3}>Effects</Title>}
+                  <div className="effectControls">
+                    {premiere && (
+                      <>
+                        {range("grade", "Color grade", 0, 100)}
+                        {range("shadow", "Poster shadow", 0, 100)}
+                      </>
+                    )}
+                    {(!p.grid || p.gridBackground) && (
+                      <>
+                        {range("dark", "Darkness", 0, 95)}
+                        {range("blur", "Background blur", 0, 38, 1, "px")}
+                      </>
+                    )}
+                    {range("vignette", "Vignette", 0, 100)}
+                    {range("grain", "Grain", 0, 100)}
+                  </div>
+                </>
+              )}
+              {shown("Colors") && (
+                <div className="presetActions">
+                  <Button
+                    className="action smallPreview"
+                    onClick={() => preview("preview")}
+                  >
+                    <Eye />
+                    Preview
                   </Button>
-                ))}
-              </Box>
-              {!p.grid && range("reviewSize", "Review text", 65, 150, 100)}
-              <Divider />
-              <Title order={3}>Effects</Title>
-              {premiere && (
-                <>
-                  {range("grade", "Color grade", 0, 100)}
-                  {range("shadow", "Poster shadow", 0, 100)}
-                </>
+                  <Button className="action" onClick={() => open("presets")}>
+                    <Bookmark />
+                    Style presets
+                  </Button>
+                  <Button
+                    className="subtle"
+                    onClick={() =>
+                      patch(
+                        stylePreset(templateStyle(initialStyle, s.template)),
+                      )
+                    }
+                  >
+                    <RotateCcw />
+                    Reset style
+                  </Button>
+                </div>
               )}
-              {(!p.grid || p.gridBackground) && (
-                <>
-                  {range("dark", "Darkness", 0, 95)}
-                  {range("blur", "Background blur", 0, 38, 1, "px")}
-                </>
-              )}
-              {range("vignette", "Vignette", 0, 100)}
-              {range("grain", "Grain", 0, 100)}
-              <Button
-                className="action smallPreview"
-                onClick={() => preview("preview")}
-              >
-                <Eye />
-                Preview
-              </Button>
-              <Button className="action" onClick={() => open("presets")}>
-                <Bookmark />
-                Style presets
-              </Button>
-              <Button
-                className="subtle"
-                onClick={() =>
-                  patch(stylePreset(templateStyle(initialStyle, s.template)))
-                }
-              >
-                <RotateCcw />
-                Reset style
-              </Button>
             </>
           )}
           {tab === "Layers" && (
             <>
               <Box className="row">
-                <Title order={3}>Layers</Title>
+                {mobile ? (
+                  <Select
+                    aria-label="Selected layer"
+                    value={current ?? "none"}
+                    data={[
+                      { value: "none", label: "No layer selected" },
+                      ...Object.entries(layers).map(([value, label]) => ({
+                        value,
+                        label,
+                      })),
+                    ]}
+                    onChange={(id) =>
+                      setPart(id === "none" ? undefined : (id as Part))
+                    }
+                  />
+                ) : (
+                  <Title order={3}>Selected layer</Title>
+                )}
                 {current && (
                   <Button
                     className="subtle"
@@ -1865,22 +2035,7 @@ export default function Studio({
                   </Button>
                 )}
               </Box>
-              {mobile ? (
-                <Select
-                  aria-label="Selected layer"
-                  value={current ?? "none"}
-                  data={[
-                    { value: "none", label: "No layer selected" },
-                    ...Object.entries(layers).map(([value, label]) => ({
-                      value,
-                      label,
-                    })),
-                  ]}
-                  onChange={(id) =>
-                    setPart(id === "none" ? undefined : (id as Part))
-                  }
-                />
-              ) : (
+              {!mobile && (
                 <Box className="layerList">
                   {Object.entries(layers).map(([id, label]) => (
                     <Button
@@ -1898,67 +2053,80 @@ export default function Studio({
               )}
               {current ? (
                 <>
-                  <Range
-                    label="Layer size"
-                    min={10}
-                    max={300}
-                    value={Math.round((placement.scale || 1) * 100)}
-                    unit="%"
-                    update={(v) => adjust({ scale: v / 100 }, true)}
-                  />
-                  <div className="layerPosition">
-                    {(["x", "y"] as const).map((axis, i) => (
+                  {shown("Position") && (
+                    <>
                       <Range
-                        key={axis}
-                        label={axis.toUpperCase()}
-                        min={-size[i]}
-                        max={Number(size[i])}
-                        value={placement[axis] || 0}
-                        update={(v) => adjust({ [axis]: v }, true)}
+                        label="Layer size"
+                        min={10}
+                        max={300}
+                        value={Math.round((placement.scale || 1) * 100)}
+                        unit="%"
+                        update={(v) => adjust({ scale: v / 100 }, true)}
                       />
-                    ))}
-                  </div>
-                  <Text className="hint">
-                    Drag on the canvas or resize with the corner handles. Empty
-                    fields appear when filled in.
-                  </Text>
-                  <Box className="checks">
-                    {(["hidden", "locked"] as const).map((k) => (
-                      <Checkbox
-                        key={k}
-                        checked={!!placement[k]}
-                        label={k === "hidden" ? "Hidden" : "Locked"}
-                        onChange={() => adjust({ [k]: !placement[k] })}
-                      />
-                    ))}
-                  </Box>
-                  {!["logo", "poster", "rating"].includes(current) && (
-                    <Select
-                      label="Layer font"
-                      data={fonts}
-                      value={
-                        placement.font ||
-                        (["title", "heading"].includes(current)
-                          ? s.font
-                          : premiere && ["credit", "badges"].includes(current)
-                            ? "Space Mono"
-                            : fonts[2])
-                      }
-                      onChange={(v) => adjust({ font: v || undefined })}
-                    />
+                      <div className="layerPosition">
+                        {(["x", "y"] as const).map((axis, i) => (
+                          <Range
+                            key={axis}
+                            label={axis.toUpperCase()}
+                            min={-size[i]}
+                            max={Number(size[i])}
+                            value={placement[axis] || 0}
+                            update={(v) => adjust({ [axis]: v }, true)}
+                          />
+                        ))}
+                      </div>
+                      {!mobile && (
+                        <Text className="hint">
+                          Drag on the canvas or resize with the corner handles.
+                          Empty fields appear when filled in.
+                        </Text>
+                      )}
+                    </>
                   )}
-                  {!["logo", "poster"].includes(current) && (
-                    <ColorInput
-                      label="Layer color"
-                      value={
-                        placement.color ||
-                        (current === "rating" ? s.accent : s.color)
-                      }
-                      onChange={(color) => {
-                        if (/^#[a-f0-9]{6}$/i.test(color))
-                          adjust({ color }, true);
-                      }}
-                    />
+                  {shown("Appearance") && (
+                    <>
+                      <Box className="checks">
+                        {(["hidden", "locked"] as const).map((k) => (
+                          <Checkbox
+                            key={k}
+                            checked={!!placement[k]}
+                            label={k === "hidden" ? "Hidden" : "Locked"}
+                            onChange={() => adjust({ [k]: !placement[k] })}
+                          />
+                        ))}
+                      </Box>
+                      <div className="layerAppearance">
+                        {!["logo", "poster", "rating"].includes(current) && (
+                          <Select
+                            label="Layer font"
+                            data={fonts}
+                            value={
+                              placement.font ||
+                              (["title", "heading"].includes(current)
+                                ? s.font
+                                : premiere &&
+                                    ["credit", "badges"].includes(current)
+                                  ? "Space Mono"
+                                  : fonts[2])
+                            }
+                            onChange={(v) => adjust({ font: v || undefined })}
+                          />
+                        )}
+                        {!["logo", "poster"].includes(current) && (
+                          <ColorInput
+                            label="Layer color"
+                            value={
+                              placement.color ||
+                              (current === "rating" ? s.accent : s.color)
+                            }
+                            onChange={(color) => {
+                              if (/^#[a-f0-9]{6}$/i.test(color))
+                                adjust({ color }, true);
+                            }}
+                          />
+                        )}
+                      </div>
+                    </>
                   )}
                 </>
               ) : (
@@ -1966,107 +2134,164 @@ export default function Studio({
                   Choose a layer above or select it on the poster to edit it.
                 </Text>
               )}
-              <Divider />
-              <Checkbox
-                checked={s.snap !== false}
-                label="Snap to guides"
-                onChange={() => patch({ snap: s.snap === false })}
-              />
-              <Checkbox
-                checked={!!s.auto}
-                label="Smart contrast and placement"
-                onChange={() => patch({ auto: !s.auto })}
-              />
+              {shown("Options") && (
+                <>
+                  <Checkbox
+                    checked={s.snap !== false}
+                    label="Snap to guides"
+                    onChange={() => patch({ snap: s.snap === false })}
+                  />
+                  <Checkbox
+                    checked={!!s.auto}
+                    label="Smart contrast and placement"
+                    onChange={() => patch({ auto: !s.auto })}
+                  />
+                </>
+              )}
             </>
           )}
           {tab === "Text" && (
             <>
-              <Title order={3}>{p.grid ? "Recap" : "Card details"}</Title>
-              {p.grid && (
+              {shown(p.grid ? "Recap" : "Details") && (
                 <>
-                  {(["heading", "subheading", "credit"] as const).map((k) => (
-                    <TextInput
-                      key={k}
-                      label={k === "credit" ? "Username" : k}
-                      value={p[k]}
-                      onChange={(e) => change({ [k]: e.target.value }, true)}
-                    />
-                  ))}
-                  <Divider />
-                  <Title order={3}>Film {idx + 1}</Title>
+                  <div className="metadataFields">
+                    {p.grid && (
+                      <>
+                        {(["heading", "subheading", "credit"] as const).map(
+                          (k) => (
+                            <TextInput
+                              key={k}
+                              name={k}
+                              label={
+                                k === "credit"
+                                  ? "Username"
+                                  : k === "heading"
+                                    ? "Heading"
+                                    : "Subheading"
+                              }
+                              value={p[k]}
+                              onChange={(e) =>
+                                change({ [k]: e.target.value }, true)
+                              }
+                            />
+                          ),
+                        )}
+
+                        {!mobile && <Title order={3}>Film {idx + 1}</Title>}
+                      </>
+                    )}
+                    {!p.grid && !premiere && (
+                      <TextInput
+                        label="Top label"
+                        name="topLabel"
+                        placeholder="Optional"
+                        maxLength={42}
+                        value={s.label}
+                        onChange={(e) => patch({ label: e.target.value }, true)}
+                      />
+                    )}
+                    {(Object.keys(fields) as (keyof typeof fields)[])
+                      .filter((k) =>
+                        p.grid
+                          ? k === "title"
+                          : !mobile || !["user", "date"].includes(k),
+                      )
+                      .map((k) => (
+                        <TextInput
+                          key={k}
+                          name={k}
+                          label={
+                            mobile && p.grid
+                              ? `Film ${idx + 1} title`
+                              : fields[k]
+                          }
+                          type={
+                            k === "runtime"
+                              ? "number"
+                              : k === "date"
+                                ? "date"
+                                : "text"
+                          }
+                          value={m[k]}
+                          onChange={(e) => film({ [k]: e.target.value }, true)}
+                        />
+                      ))}
+                  </div>
                 </>
               )}
-              {!p.grid && !premiere && (
-                <TextInput
-                  label="Top label"
-                  placeholder="Optional"
-                  maxLength={42}
-                  value={s.label}
-                  onChange={(e) => patch({ label: e.target.value }, true)}
-                />
-              )}
-              {(Object.keys(fields) as (keyof typeof fields)[])
-                .filter((k) => !p.grid || k === "title")
-                .map((k) => (
-                  <TextInput
-                    key={k}
-                    label={fields[k]}
-                    type={
-                      k === "runtime"
-                        ? "number"
-                        : k === "date"
-                          ? "date"
-                          : "text"
-                    }
-                    value={m[k]}
-                    onChange={(e) => film({ [k]: e.target.value }, true)}
+              {!p.grid && shown("Review") && (
+                <>
+                  {mobile && (
+                    <div className="metadataFields">
+                      <TextInput
+                        label={fields.date}
+                        type="date"
+                        value={m.date}
+                        onChange={(e) => film({ date: e.target.value }, true)}
+                      />
+                      <TextInput
+                        label={fields.user}
+                        value={m.user}
+                        onChange={(e) => film({ user: e.target.value }, true)}
+                      />
+                    </div>
+                  )}
+                  <Textarea
+                    label="Review"
+                    placeholder="Write a few words…"
+                    rows={4}
+                    value={m.review}
+                    onChange={(e) => film({ review: e.target.value }, true)}
                   />
-                ))}
-              {!p.grid && (
-                <Textarea
-                  label="Review"
-                  placeholder="Write a few words…"
-                  rows={4}
-                  value={m.review}
-                  onChange={(e) => film({ review: e.target.value }, true)}
-                />
+                </>
               )}
-              <Divider />
-              <Title order={3}>Visible elements</Title>
-              <Box className="checks">
-                {(Object.keys(s.show) as (keyof Style["show"])[])
-                  .filter((k) => !premiere || k !== "header")
-                  .filter((k) => !p.grid || k === "rating" || k === "credit")
-                  .map((k) => (
-                    <Checkbox
-                      key={k}
-                      label={
-                        k === "badges"
-                          ? "Like & rewatch"
-                          : k === "credit"
-                            ? "Username"
-                            : k
-                      }
-                      checked={
-                        premiere && k === "runtime"
-                          ? !!s.premiereRuntime
-                          : s.show[k]
-                      }
-                      onChange={() =>
-                        premiere && k === "runtime"
-                          ? patch({ premiereRuntime: !s.premiereRuntime })
-                          : patch({ show: { ...s.show, [k]: !s.show[k] } })
-                      }
-                    />
-                  ))}
-              </Box>
+              {shown("Visibility") && (
+                <>
+                  {!mobile && <Title order={3}>Visible elements</Title>}
+                  <Box className="checks">
+                    {(Object.keys(s.show) as (keyof Style["show"])[])
+                      .filter((k) => !premiere || k !== "header")
+                      .filter(
+                        (k) => !p.grid || k === "rating" || k === "credit",
+                      )
+                      .map((k) => (
+                        <Checkbox
+                          key={k}
+                          label={
+                            k === "badges"
+                              ? "Like & rewatch"
+                              : k === "credit"
+                                ? "Username"
+                                : k === "header"
+                                  ? "Top label"
+                                  : k.charAt(0).toUpperCase() + k.slice(1)
+                          }
+                          checked={
+                            premiere && k === "runtime"
+                              ? !!s.premiereRuntime
+                              : s.show[k]
+                          }
+                          onChange={() =>
+                            premiere && k === "runtime"
+                              ? patch({ premiereRuntime: !s.premiereRuntime })
+                              : patch({ show: { ...s.show, [k]: !s.show[k] } })
+                          }
+                        />
+                      ))}
+                  </Box>
+                </>
+              )}
             </>
           )}
         </Box>
       </Box>
+      {modal === "templates" && (
+        <Modal title="Templates" close={close}>
+          {templateOptions(true)}
+        </Modal>
+      )}
       {modal === "monthly" && (
         <Monthly
-          key={handle}
           handle={handle}
           initial={recommended}
           pending={() =>
@@ -2296,9 +2521,10 @@ export default function Studio({
             Reset project
           </Button>
           <Text className="hint">
-            Drafts are saved on this device and synced to your account,
-            including uploaded images and reviews. Letterboxd imports and film
-            searches use online services.
+            {guest
+              ? "Drafts are saved only in this browser. Clearing site data removes them."
+              : "Drafts are saved on this device and synced to your account, including uploaded images and reviews."}{" "}
+            Letterboxd imports and film searches use online services.
           </Text>
           <Text className="hint">
             Artwork from TMDB and Cinemeta. This product uses the TMDB API when

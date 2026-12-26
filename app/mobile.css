@@ -8,8 +8,7 @@
 .resume,
 .quick small,
 .samplePrint,
-.diaryIcon,
-.searchStart {
+.diaryIcon {
   display: none;
 }
 @media (max-width: 860px),
@@ -424,43 +423,47 @@
   .dialog-body .searchForm input {
     min-width: 0;
   }
-  .searchStart {
-    display: grid;
-    gap: 16px;
-    color: var(--muted);
-    padding-block: 4px;
-  }
-  .searchStart > div {
-    display: flex;
-    gap: 8px;
-    flex-wrap: wrap;
-  }
-  .searchStart button.action {
-    min-height: 44px;
-    padding: 0 13px;
-  }
-  .searchStart .exampleFilm {
-    text-align: left;
-    justify-content: start;
-    gap: 14px;
-    margin-top: 6px;
-    border-top: 1px solid var(--line);
-    border-radius: 0;
-    padding-top: 18px;
-    color: var(--text);
-    font-size: 16px;
-  }
-  .exampleFilm img {
-    width: 60px;
-    border-radius: 4px;
-  }
-  .exampleFilm small {
-    display: block;
-    margin-top: 4px;
-    color: var(--muted);
-    font-weight: 400;
-  }
+}
+/* Landing opens the same title picker on desktop and mobile. */
+.searchStart {
+  display: grid;
+  gap: 16px;
+  color: var(--muted);
+  padding-block: 4px;
+}
+.searchStart > div {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.searchStart button.action {
+  min-height: 44px;
+  padding: 0 13px;
+}
+.searchStart .exampleFilm {
+  text-align: left;
+  justify-content: start;
+  gap: 14px;
+  margin-top: 6px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  padding-top: 18px;
+  color: var(--text);
+  font-size: 16px;
+}
+.exampleFilm img {
+  width: 60px;
+  border-radius: 4px;
+}
+.exampleFilm small {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-weight: 400;
+}
 
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   .studio,
   .dialog-content {
     --screen: var(--visible-height, 100dvh);

@@ -16,7 +16,11 @@ const bundle = await build({
       import { get, setMany } from "idb-keyval";
       import Home from "./app/Home";
       import { openDraft } from "./app/cloud";
-      import { defaults, draftKey, projectPrefix } from "./app/profile";
+      import { defaults, draftKey, projectPrefix, guestOwner } from "./app/profile";
+      window.seedGuest = () => setMany([
+        [draftKey(guestOwner) + ":local", { project: { films: [{ title: "Guest draft" }] }, modified: 15 }],
+        [projectPrefix(guestOwner) + "keep", { project: { films: [{ title: "Guest copy" }] }, name: "Guest copy", id: "keep", modified: 20 }],
+      ]);
       const member = { ...defaults("Tester"), owner: "test", step: 4, handle: "" };
       const root = createRoot(document.querySelector("#root"));
       const confirmed = {current:null};
@@ -67,7 +71,16 @@ const base = await postcss([tailwind()]).process(await css("style"), {
 const styles = [
   base.css,
   ...(await Promise.all(
-    ["studio", "mobile", "mobile-account", "mobile-tools", "gallery"].map(css),
+    [
+      "studio",
+      "mobile",
+      "mobile-account",
+      "mobile-tools",
+      "gallery",
+      "workspace-controls",
+      "tool-rail",
+      "profile-settings",
+    ].map(css),
   )),
 ].join("\n");
 const browser = await chromium.launch({
@@ -81,6 +94,8 @@ try {
     const remove = { id: "remove", name: "Delete me", modified: 400 };
     const drafts = [keep, remove];
     const seen = [];
+    const copies = [];
+    const pushed = [];
     let gate;
     function holdList() {
       const started = Promise.withResolvers();
@@ -105,7 +120,13 @@ try {
           await gate.pending.promise;
           if (failRefresh) return route.abort();
         }
-        return route.fulfill({ json: { projects: [], drafts } });
+        return route.fulfill({ json: { projects: copies, drafts } });
+      }
+      if (request.action === "push" && !failRefresh) {
+        pushed.push(request);
+        const { id, name, modified } = request.item;
+        (request.draft ? drafts : copies).push({ id, name, modified });
+        return route.fulfill({ json: { modified } });
       }
       if (request.action === "previews")
         return route.fulfill({ json: [{ ...keep, thumb: "/film/p0.jpg" }] });
@@ -133,6 +154,7 @@ try {
     });
     await page.goto("https://library.test/library");
     await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    if (!failRefresh) await page.evaluate(() => window.seedGuest());
     await page.evaluate(() => {
       window.frames = [];
       new MutationObserver(() =>
@@ -234,6 +256,25 @@ try {
         : expected,
     );
     assert((await frames()).every((row) => !row.includes("Dune")));
+    if (!failRefresh) {
+      gate = undefined;
+      await button("Copy to my account").click();
+      await button("Cancel").click();
+      assert.equal(pushed.length, 0);
+      assert.deepEqual(await names(), expected);
+      await button("Copy to my account").click();
+      await button("Copy designs").click();
+      await page.getByText("Guest draft", { exact: true }).waitFor();
+      await page.getByText("Guest copy", { exact: true }).waitFor();
+      assert.equal(pushed.length, 2);
+      assert(
+        pushed.every(
+          (req) => req.owner === "test" && !["local", "keep"].includes(req.id),
+        ),
+      );
+      assert.equal(await button("Copy to my account").count(), 0);
+      await avengers.waitFor();
+    }
     await page.close();
   }
   console.log(

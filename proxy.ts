@@ -19,9 +19,16 @@ const authenticate = clerkMiddleware(async (auth, req) => {
     }
     return NextResponse.redirect(new URL("/dashboard", req.url));
   }
-  // The diary scheduler authenticates its own bearer token.
+  // Guest tools read public media and feeds. Account archives, projects and
+  // admin routes still require a session. The scheduler verifies its own token.
+  const publicRead =
+    req.method === "GET" &&
+    ["/api/catalog", "/api/image", "/api/diary", "/api/review"].includes(
+      req.nextUrl.pathname,
+    );
   if (
     req.nextUrl.pathname.startsWith("/api/") &&
+    !publicRead &&
     req.nextUrl.pathname !== "/api/diary/sync" &&
     req.nextUrl.pathname !== "/api/logout" &&
     !(await auth()).userId

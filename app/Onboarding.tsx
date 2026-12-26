@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { Setup } from "./Setup";
 import Workspace from "./Workspace";
+import { readGuest } from "./guest";
 import { identity, preferences } from "./profileSchemas";
 import { steps, type Member } from "./profile";
 import { LibraryError, requestLibrary } from "./libraryClient";
@@ -43,6 +44,8 @@ export function Onboarding({
   // Keep unconfirmed choices in this tab. After a reload, let the user
   // review and submit them from the server's last confirmed step.
   useEffect(() => {
+    if (!member.handle && member.step <= 1)
+      suggest(readGuest().handle || undefined);
     try {
       const pending: Write[] = JSON.parse(sessionStorage.getItem(key) || "[]");
       let restored = member;
@@ -150,7 +153,7 @@ export function Onboarding({
   if (index < 0) return null;
   return (
     <Setup
-      key={index + ":" + recovered}
+      key={index + ":" + recovered + ":" + (index === 1 ? suggestedHandle : "")}
       member={profile}
       index={index}
       onboarding={{

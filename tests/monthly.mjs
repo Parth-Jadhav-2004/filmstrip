@@ -80,6 +80,7 @@ try {
   };
   await editor(page);
   await click("Film");
+  await click("Diary");
   await click("Monthly Story");
   const dialog = page.getByRole("dialog");
   const preview = dialog.getByRole("img", { name: "Monthly Story preview" });
@@ -108,6 +109,7 @@ try {
   const started = page.waitForRequest("**/api/monthly?*");
   await page.reload();
   await click("Film");
+  await click("Diary");
   await started;
   await click("Monthly Story");
   await dialog.getByText("Loading diary…").waitFor();

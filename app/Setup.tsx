@@ -17,15 +17,45 @@ import {
   useConfirmation,
   useTask,
 } from "./kit";
-import { ArrowRight, ArrowLeft, Search, Upload } from "lucide-react";
+import {
+  ArrowRight,
+  ArrowLeft,
+  Search,
+  Upload,
+  UserRound,
+  SlidersHorizontal,
+  BookOpen,
+  Check,
+  ChevronRight,
+} from "lucide-react";
+import { AccountAction } from "./AccountAction";
 import { navigate, warmEditor } from "./navigation";
-import { type Member, steps, compose, designUsername, looks } from "./profile";
-import { type Project, type Film, art, demo, sizes } from "./model";
+import {
+  type Member,
+  guestOwner,
+  steps,
+  compose,
+  designUsername,
+  looks,
+} from "./profile";
+import {
+  type Project,
+  type Film,
+  art,
+  demo,
+  letterboxdMark,
+  sizes,
+} from "./model";
 import { enrich, getDiary } from "./diary";
 import { requestLibrary } from "./libraryClient";
 import { identity, preferences } from "./profileSchemas";
 import { Source } from "./Source";
 const Poster = dynamic(() => import("./Poster"), { ssr: false });
+const sections = [
+  ["Profile", UserRound],
+  ["Style", SlidersHorizontal],
+  ["Letterboxd", BookOpen],
+] as const;
 const headings = [
   "Your profile",
   "Your Letterboxd",
@@ -119,11 +149,17 @@ export function Setup({
 }) {
   const { user } = useUser();
   const { openUserProfile } = useClerk();
+  const guest = member.owner === guestOwner;
   const { confirm, prompt } = useConfirmation();
   const settings = index === -1;
-  const [section, setSection] = useState("Profile");
+  const [section, setSection] =
+    useState<(typeof sections)[number][0]>("Profile");
+  useEffect(() => {
+    if (settings && location.hash === "#letterboxd") setSection("Letterboxd");
+  }, [settings]);
   const [m, set] = useState(() => ({
       ...member,
+      display: guest && member.display === "Guest" ? "" : member.display,
       handle: onboarding?.suggestedHandle ?? member.handle,
     })),
     [found, show] = useState<Film[] | null>(null),
@@ -145,6 +181,27 @@ export function Setup({
     fail("");
     set((current) => ({ ...current, ...data }));
   };
+  function selectSection(next: typeof section) {
+    say("");
+    fail("");
+    setSection(next);
+    if (location.hash === "#letterboxd" && next !== "Letterboxd")
+      history.replaceState(
+        history.state,
+        "",
+        location.pathname + location.search,
+      );
+  }
+  function settingsIdentity() {
+    const result = identity.safeParse(
+      guest && !m.display.trim() ? { ...m, display: "Guest" } : m,
+    );
+    if (!result.success) {
+      setSection("Profile");
+      throw Error("Check your display name, username and photo.");
+    }
+    return result.data;
+  }
   useEffect(() => {
     if (index === 2) void import("./Poster").catch(() => {});
     if (index !== 3 || !member.handle) return;
@@ -179,6 +236,7 @@ export function Setup({
   function connect(user: string) {
     return run(async () => {
       if (
+        !guest &&
         member.handle &&
         member.handle.toLowerCase() !== user.toLowerCase() &&
         !(await confirm(
@@ -194,21 +252,24 @@ export function Setup({
           { ...m, handle: user },
           user ? (found ?? undefined) : undefined,
         );
-      await requestLibrary({ ...m, action: "settings" });
-      await requestLibrary({
-        owner: m.owner,
-        action: "letterboxd",
-        letterboxd: user,
-      });
-      const updated = { ...m, ...identity.parse(m), handle: user };
-      set(updated);
+      const updated = { ...m, ...settingsIdentity(), handle: user };
+      if (!guest) {
+        await requestLibrary({ ...m, action: "settings" });
+        await requestLibrary({
+          owner: m.owner,
+          action: "letterboxd",
+          letterboxd: user,
+        });
+      }
+      set({ ...m, handle: user });
       onSettings?.(updated);
       show(null);
       say("Changes saved.");
     });
   }
   function save(edit = false) {
-    if (index === 1) return found ? connect(handle) : check();
+    if (index === 1 || (settings && section === "Letterboxd"))
+      return found ? connect(handle) : check();
     return run(async () => {
       if (onboarding && index < 3) {
         if (index === 0 && !identity.safeParse(m).success)
@@ -221,10 +282,11 @@ export function Setup({
           draft.current = { film, id: await saveDraft(m, project) };
         return onboarding.done(edit ? draft.current!.id : null);
       }
-      await requestLibrary({ ...m, action: "settings" });
+      const details = settingsIdentity();
+      if (!guest) await requestLibrary({ ...m, action: "settings" });
       onSettings?.({
         ...member,
-        ...identity.parse(m),
+        ...details,
         ...preferences.parse(m),
       });
       say("Changes saved.");
@@ -234,6 +296,23 @@ export function Setup({
   const profile = (
     <div className="stack" id="poster-profile">
       <div className="photoRow">
+        {settings && (
+          <img
+            className="photoBackdrop"
+            src={
+              "/previews/" +
+              {
+                Minimal: "p3-640",
+                Cinematic: "b0-640",
+                Editorial: "b2-640",
+                "Art focused": "p4",
+                Typography: "b5",
+              }[m.look] +
+              ".webp"
+            }
+            alt=""
+          />
+        )}
         <Portrait m={m} />
         <Input
           ref={photo}
@@ -252,7 +331,7 @@ export function Setup({
           onClick={() => photo.current?.click()}
         >
           <Upload />
-          Add photo
+          {m.avatar && settings ? "Change photo" : "Add photo"}
         </Button>
         {m.avatar && (
           <Button
@@ -267,7 +346,8 @@ export function Setup({
       <Label className="field">
         Display name
         <Input
-          required
+          required={!guest}
+          placeholder={guest ? "Your name" : undefined}
           onInvalid={() => setSection("Profile")}
           maxLength={48}
           value={m.display}
@@ -285,7 +365,25 @@ export function Setup({
           onChange={(e) => patch({ credit: e.target.value })}
         />
       </Label>
-      {member.handle && <p>New designs use your linked Letterboxd username.</p>}
+      {settings ? (
+        <div className="profileUsernameNote">
+          <p>
+            {member.handle
+              ? "New designs use your Letterboxd username."
+              : "This username appears on new designs."}
+          </p>
+          <Button
+            type="button"
+            variant="ghost"
+            size="bare"
+            onClick={() => selectSection("Letterboxd")}
+          >
+            {member.handle ? "Change" : "Use Letterboxd"} <ChevronRight />
+          </Button>
+        </div>
+      ) : (
+        member.handle && <p>New designs use your linked Letterboxd username.</p>
+      )}
     </div>
   );
   const diary = (
@@ -295,7 +393,8 @@ export function Setup({
         <Input
           autoCapitalize="none"
           placeholder="@username"
-          disabled={busy}
+          disabled={!settings && busy}
+          readOnly={settings && busy}
           value={m.handle}
           onChange={(e) => {
             show(null);
@@ -328,19 +427,20 @@ export function Setup({
         </div>
       )}
       <p>
-        Filmstrip saves dated public entries daily. We don’t verify ownership or
-        read private logs. Changing or unlinking a profile clears its saved
-        diary archive.
+        {guest
+          ? "Use a public profile to pick recent watches and add your username to new designs."
+          : "Filmstrip saves dated public entries daily. We don’t verify ownership or read private logs. Changing or unlinking a profile clears its saved diary archive."}
       </p>
       {settings && (
         <div className="actions">
-          <Button
-            type="button"
-            variant="outline"
-            disabled={busy}
-            onClick={() => (found ? connect(handle) : check())}
-          >
-            {found ? "Confirm profile" : "Check profile"}
+          <Button type="submit" disabled={busy || !handle}>
+            {busy
+              ? found
+                ? "Saving…"
+                : "Checking…"
+              : found
+                ? "Confirm profile"
+                : "Check profile"}
           </Button>
           {member.handle && (
             <Button type="button" variant="ghost" onClick={() => connect("")}>
@@ -367,25 +467,42 @@ export function Setup({
           </Button>
         ))}
       </div>
-      <h3>Preferred style</h3>
+      <h3>
+        Preferred style
+        {settings && <span className="selectedStyle">{m.look}</span>}
+      </h3>
       <div className="looks">
         {(Object.keys(looks) as Member["look"][]).map((look, i) => (
           <Button
             type="button"
             key={look}
+            aria-label={look}
+            title={look}
             size="bare"
             variant="ghost"
             aria-pressed={look === m.look}
             onClick={() => patch({ look })}
           >
-            <span className={"sample sample" + i}>
-              <img
-                alt=""
-                src={"/previews/" + ["p3", "b0", "b2", "p4", "b5"][i] + ".webp"}
-              />
-              <b>2049</b>
-            </span>
-            {look}
+            {settings ? (
+              <span className="lookPreview">
+                <img
+                  src={"/templates/" + looks[look].toLowerCase() + ".webp"}
+                  alt=""
+                />
+                {look === m.look && <Check aria-hidden />}
+              </span>
+            ) : (
+              <span className={"sample sample" + i}>
+                <img
+                  alt=""
+                  src={
+                    "/previews/" + ["p3", "b0", "b2", "p4", "b5"][i] + ".webp"
+                  }
+                />
+                <b>2049</b>
+              </span>
+            )}
+            {!settings && look}
           </Button>
         ))}
       </div>
@@ -400,48 +517,134 @@ export function Setup({
       />
     </div>
   );
-  return (
-    <div className={"frame " + (settings ? "privatePage" : "")}>
-      {settings ? (
+  if (settings)
+    return (
+      <div className="frame privatePage">
         <Bar m={member} path="settings" />
-      ) : (
-        <header className="mast">
-          <Brand />
-          <SignOut />
-        </header>
-      )}
-      <main
-        className={"split setup " + (settings ? "settings" : "")}
-        data-section={section}
-      >
-        <section className="intro">
-          {!settings && (
-            <>
-              <small>Step {index + 1} of 4</small>
-              <Progress aria-label="Setup progress" value={(index + 1) * 25} />
-            </>
-          )}
-          <h1>{settings ? "Profile & settings" : headings[index]}</h1>
-          {settings && (
+        <main className="profileSettings">
+          <div className="profileNavigation">
+            <h1>Settings</h1>
             <div
-              className="settingsLinks segment"
+              className="profileSections"
               role="group"
               aria-label="Settings section"
             >
-              {["Profile", "Style", "Letterboxd"].map((item) => (
+              {sections.map(([name, Icon]) => (
                 <Button
-                  size="bare"
+                  key={name}
                   variant="ghost"
-                  key={item}
-                  aria-pressed={item === section}
-                  onClick={() => setSection(item)}
+                  size="bare"
+                  aria-pressed={section === name}
+                  disabled={busy}
+                  onClick={() => selectSection(name)}
                 >
-                  {item}
+                  <Icon aria-hidden />
+                  {name}
                 </Button>
               ))}
             </div>
-          )}
-          {!settings && <p>{notes[index]}</p>}
+          </div>
+          <div className="profilePanel">
+            <h2>
+              {section === "Letterboxd" && (
+                <img src={letterboxdMark} width={38} alt="" />
+              )}
+              {section === "Style"
+                ? "Creative preferences"
+                : section === "Letterboxd" && member.handle
+                  ? "Letterboxd · @" + member.handle
+                  : section}
+            </h2>
+            <form
+              className="stack"
+              onSubmit={(e) => {
+                e.preventDefault();
+                if (!busy) save();
+              }}
+            >
+              {section === "Profile"
+                ? profile
+                : section === "Style"
+                  ? prefs
+                  : diary}
+              {error}
+              <div className="profileSave">
+                {status && (
+                  <p role="status">
+                    <Check aria-hidden />
+                    {status}
+                  </p>
+                )}
+                {section !== "Letterboxd" && (
+                  <Button type="submit" disabled={busy}>
+                    {busy ? "Saving…" : "Save changes"}
+                  </Button>
+                )}
+              </div>
+            </form>
+            {guest && section !== "Style" && (
+              <section className="profileStorage" aria-label="Sync options">
+                <p>
+                  {section === "Profile"
+                    ? "Your designs are saved in this browser."
+                    : "Keep a daily history for monthly stories."}
+                </p>
+                <AccountAction
+                  feature={section === "Profile" ? "backup" : "sync"}
+                />
+              </section>
+            )}
+            {!guest && section === "Profile" && (
+              <section className="profileAccount" aria-label="Account">
+                <div className="profileLogin">
+                  <UserButton />
+                  <div>
+                    {user?.username && (
+                      <div className="loginName">
+                        Filmstrip account <strong>@{user.username}</strong>
+                      </div>
+                    )}
+                    {user && (
+                      <p>
+                        {user.primaryEmailAddress?.verification.status ===
+                        "verified"
+                          ? "Recovery email · " +
+                            user.primaryEmailAddress.emailAddress
+                          : "Verify an email address to recover your username or password."}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <div className="actions">
+                  {user && (
+                    <Button variant="outline" onClick={() => openUserProfile()}>
+                      {user.primaryEmailAddress
+                        ? "Manage recovery email"
+                        : "Add recovery email"}
+                    </Button>
+                  )}
+                  {admin && <a href="/admin">Admin dashboard</a>}
+                  <SignOut />
+                </div>
+              </section>
+            )}
+          </div>
+        </main>
+        {prompt}
+      </div>
+    );
+  return (
+    <div className="frame">
+      <header className="mast">
+        <Brand />
+        <SignOut />
+      </header>
+      <main className="split setup">
+        <section className="intro">
+          <small>Step {index + 1} of 4</small>
+          <Progress aria-label="Setup progress" value={(index + 1) * 25} />
+          <h1>{headings[index]}</h1>
+          <p>{notes[index]}</p>
           {index === 3 && (
             <>
               <p>
@@ -467,9 +670,8 @@ export function Setup({
             save();
           }}
         >
-          {(settings || index === 0) && profile}
-          {settings && <h2 id="preferences">Creative preferences</h2>}
-          {(settings || index === 2) && prefs}
+          {index === 0 && profile}
+          {index === 2 && prefs}
           {index === 1 && diary}
           {index === 3 && <Preview project={project} />}
           {status && <p role="status">{status}</p>}
@@ -522,15 +724,13 @@ export function Setup({
                   : index === 1
                     ? "Checking…"
                     : "Saving…"
-                : settings
-                  ? "Save changes"
-                  : index === 1
-                    ? found
-                      ? "Connect profile"
-                      : "Check profile"
-                    : index === 3
-                      ? "Open dashboard"
-                      : "Continue"}
+                : index === 1
+                  ? found
+                    ? "Connect profile"
+                    : "Check profile"
+                  : index === 3
+                    ? "Open dashboard"
+                    : "Continue"}
               <ArrowRight />
             </Button>
           </div>
@@ -546,56 +746,8 @@ export function Setup({
               Continue with manual film search
             </Button>
           )}
-          {settings && (
-            <>
-              <h2 id="letterboxd">
-                Letterboxd {member.handle ? "· @" + member.handle : ""}
-              </h2>
-              {diary}
-            </>
-          )}
           {error}
         </form>
-        {settings && (
-          <section className="accountControls" aria-label="Account">
-            <div className="row accountIdentity">
-              <div className="desktopAccount">
-                <UserButton />
-              </div>
-              {user?.username && (
-                <span title={"@" + user.username}>@{user.username}</span>
-              )}
-            </div>
-
-            {user && (
-              <>
-                <p className="recoveryAddress">
-                  {user.primaryEmailAddress?.verification.status === "verified"
-                    ? "Recovery email · " +
-                      user.primaryEmailAddress.emailAddress
-                    : "Add and verify an email address to recover your username or password."}
-                </p>
-                <Button
-                  className="manageAccount"
-                  variant="outline"
-                  onClick={() => openUserProfile()}
-                >
-                  {user.primaryEmailAddress
-                    ? "Manage recovery email"
-                    : "Add recovery email"}
-                </Button>
-              </>
-            )}
-            {admin && (
-              <p>
-                <a href="/admin" style={{ color: "var(--accent)" }}>
-                  Admin dashboard
-                </a>
-              </p>
-            )}
-            <SignOut />
-          </section>
-        )}
       </main>
       {prompt}
       {search && (

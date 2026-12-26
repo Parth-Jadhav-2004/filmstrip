@@ -6,7 +6,7 @@ import { chromium } from "playwright-core";
 const bundle = await build({
   stdin: {
     contents:
-      'export { localEntries } from "./app/cloud"; export { setMany } from "idb-keyval";',
+      'export { localEntries, openDraft, saveLocal, syncItem, guestProjects } from "./app/cloud"; export { guestOwner } from "./app/profile"; export { setMany } from "idb-keyval";',
     resolveDir: process.cwd(),
   },
   bundle: true,
@@ -103,6 +103,66 @@ try {
     assert.deepEqual(reads, { get: [], getAll: bounds, getAllKeys: bounds });
   }
   assert.deepEqual(await page.evaluate(() => device.localEntries("empty")), []);
+  const transfer = await page.evaluate(async () => {
+    const {
+      guestOwner,
+      openDraft,
+      saveLocal,
+      localEntries,
+      guestProjects,
+      syncItem,
+    } = device;
+    const owned = async () =>
+      (await localEntries("member", true)).filter(([key]) =>
+        key.startsWith("filmstrip:member:"),
+      );
+    const project = { films: [{ title: "Local design" }], credit: "@original" };
+    await saveLocal(guestOwner, "sample", true, { project, modified: 10 });
+    await saveLocal(guestOwner, "copy", false, {
+      project,
+      name: "Keep me",
+      id: "copy",
+      modified: 11,
+    });
+    await syncItem(guestOwner, "sample", true);
+    const offered = await guestProjects("member");
+    const before = (await owned()).length;
+    await Promise.all([
+      guestProjects("member", true),
+      guestProjects("member", true),
+    ]);
+    const imported = await owned();
+    const guest = await localEntries(guestOwner, true);
+    return {
+      offered,
+      before,
+      imported: imported.length,
+      fresh: imported.every(
+        ([key, item]) =>
+          key.endsWith(":" + item.id) &&
+          !["sample", "copy"].includes(item.id) &&
+          item.pending &&
+          !item.revision &&
+          item.project.credit === "@original",
+      ),
+      again: await guestProjects("member"),
+      other: await guestProjects("second"),
+      originals: guest.length,
+      localOnly: guest.every(([, item]) => !item.pending && !item.revision),
+      absent: !(await openDraft(guestOwner, "absent")),
+    };
+  });
+  assert.deepEqual(transfer, {
+    offered: true,
+    before: 0,
+    imported: 2,
+    fresh: true,
+    again: false,
+    other: true,
+    originals: 2,
+    localOnly: true,
+    absent: true,
+  });
   const rejected = await page.evaluate(async () => {
     window.fail = true;
     return window.read(false).then(

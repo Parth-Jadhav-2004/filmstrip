@@ -9,6 +9,8 @@ import {
   type Project,
 } from "./model";
 export const steps = ["profile", "letterboxd", "preferences", "preview"];
+// Outside both the Clerk and legacy account namespaces.
+export const guestOwner = "device/guest";
 export const looks = {
   Minimal: "Noir",
   Cinematic: "Cinema",
@@ -30,6 +32,15 @@ export function defaults(name: string) {
     format: "Portrait",
     look: "Cinematic",
     kind: "Poster",
+  } as const;
+}
+export function guestProfile(): Member {
+  return {
+    ...defaults("Guest"),
+    owner: guestOwner,
+    step: steps.length,
+    handle: "",
+    credit: "",
   };
 }
 // Existing accounts store their unlinked username in the original credit field.

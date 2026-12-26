@@ -6,7 +6,8 @@ import type { InitialProjects } from "./api/library/projects";
 import { navigate, clientScreen } from "./navigation";
 import Home, { type LibraryCache } from "./Home";
 import { Setup } from "./AccountScreens";
-import type { Member } from "./profile";
+import { guestOwner, type Member } from "./profile";
+import { GuestDiary, readGuest, writeGuest } from "./guest";
 
 const Studio = clientScreen(() => import("./Studio"), "editor");
 
@@ -20,6 +21,63 @@ export default function Workspace({
   initialProjects?: InitialProjects;
 }) {
   const [profile, setProfile] = useState(member);
+  const guest = member.owner === guestOwner;
+  const [ready, setReady] = useState(!guest);
+  const [temporary, setTemporary] = useState(false);
+  useEffect(() => {
+    if (!guest) return;
+    setProfile(readGuest());
+    setReady(true);
+  }, [guest]);
+  function saveProfile(next: Member) {
+    setProfile(next);
+    if (guest) {
+      try {
+        writeGuest(next);
+        setTemporary(false);
+      } catch {
+        setTemporary(true);
+      }
+    }
+  }
+  function remember(handle: string) {
+    if (!profile.handle && /^[\w-]{1,40}$/.test(handle))
+      saveProfile({ ...profile, handle });
+  }
+  if (!ready)
+    return (
+      <div role="status" className="boot">
+        Opening studio…
+      </div>
+    );
+  return (
+    <GuestDiary.Provider value={guest ? remember : null}>
+      {temporary && (
+        <p role="alert">
+          Browser storage unavailable. Profile changes will be lost on reload.
+        </p>
+      )}
+      <Screens
+        profile={profile}
+        admin={admin}
+        initialProjects={initialProjects}
+        saveProfile={saveProfile}
+      />
+    </GuestDiary.Provider>
+  );
+}
+
+function Screens({
+  profile,
+  admin,
+  initialProjects,
+  saveProfile,
+}: {
+  profile: Member;
+  admin: boolean;
+  initialProjects?: InitialProjects;
+  saveProfile: (profile: Member) => void;
+}) {
   const flow = useMemo(
     () => createDiary(profile.handle),
     [profile.handle, profile.owner],
@@ -46,7 +104,7 @@ export default function Workspace({
       <Setup
         member={profile}
         admin={admin}
-        onSettings={setProfile}
+        onSettings={saveProfile}
         index={-1}
       />
     );

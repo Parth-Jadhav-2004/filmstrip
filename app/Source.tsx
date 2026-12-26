@@ -8,7 +8,8 @@ import {
   TextInput,
   Select,
 } from "./ui/editor";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
+import { GuestDiary } from "./guest";
 import { Search, LoaderCircle, Film as Movie } from "lucide-react";
 import { demo, thumbnail, type Film } from "./model";
 import { Modal, UploadButton } from "./controls";
@@ -42,7 +43,9 @@ export function Source({
   close: () => void;
   pick: (movies: Film[], label?: string) => void;
 }) {
-  const linked = diary && !!handle;
+  const remember = useContext(GuestDiary);
+  // Remembering a first import must not restart this search or clear its results.
+  const [linked] = useState(diary && !!handle);
   const [otherSources, setOtherSources] = useState(false);
   const ownDiary = linked && !otherSources ? flow : undefined;
   const [q, setQ] = useState(""),
@@ -119,6 +122,7 @@ export function Source({
       if (!films.length)
         error(diary ? "No recent diary entries found." : "No titles found.");
       setResults(films);
+      if (diary && !handle && !review) remember?.(name.replace(/^@/, ""));
     } catch (e) {
       if (id === seq.current)
         error(e instanceof Error ? e.message : "Unable to load titles.");
@@ -331,6 +335,9 @@ export function Source({
               <Text className="hint">
                 Load a public profile’s recent entries or import your Letterboxd
                 export for older watches.
+                {remember &&
+                  !handle &&
+                  " This browser remembers the first profile you load for new designs."}
               </Text>
               <UploadButton
                 className="action"

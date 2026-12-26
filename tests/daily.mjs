@@ -75,6 +75,13 @@ assert.equal(publicDiary.headers.get("cache-control"), "no-store");
 const [entry] = await publicDiary.json();
 assert.equal(entry.review, "Light & shade");
 assert.equal(entry.poster, poster);
+const guestMonth = await diary(new Request(request.url + "&view=monthly"));
+assert.equal(guestMonth.headers.get("cache-control"), "no-store");
+assert.deepEqual(await guestMonth.json(), {
+  films: [{ ...entry, review: "" }],
+  source: "feed",
+  month: "",
+});
 assert.deepEqual(await (await review(reviewRequest)).json(), [entry]);
 const rss = globalThis.fetch;
 
@@ -180,7 +187,9 @@ const burst = await Promise.all(
 );
 assert.equal(downloads, 66);
 assert(burst.every((films) => films[0].title === entry.title));
-console.log("Public RSS concurrency, disconnects, isolation and retries passed");
+console.log(
+  "Public RSS concurrency, disconnects, isolation and retries passed",
+);
 
 // Recheck the destination path against this request's feed, retrying failed reads.
 const redirected = new Request(reviewRequest.url.replace("example/", "old/"));
@@ -208,7 +217,10 @@ globalThis.fetch = async (url) =>
         '<script type="application/ld+json">{"@type":"Review","itemReviewed":{"name":"Example"},"reviewBody":"Fallback"}</script>',
       )
     : new Response(null, { status: 404 });
-assert.equal((await (await review(reviewRequest)).json())[0].review, "Fallback");
+assert.equal(
+  (await (await review(reviewRequest)).json())[0].review,
+  "Fallback",
+);
 
 let feeds = 0;
 for (const [i, handle] of ["aa", "bb", "cc", "dd", "ee", "ff", "AA"].entries())

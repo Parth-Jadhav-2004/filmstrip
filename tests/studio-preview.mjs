@@ -41,7 +41,16 @@ const styles =
       from: "app/style.css",
     })
   ).css +
-  ["studio", "mobile", "mobile-account", "mobile-tools", "gallery"]
+  [
+    "studio",
+    "mobile",
+    "mobile-account",
+    "mobile-tools",
+    "gallery",
+    "workspace-controls",
+    "tool-rail",
+    "profile-settings",
+  ]
     .map((name) => readFileSync("app/" + name + ".css", "utf8"))
     .join("\n");
 

@@ -14,12 +14,14 @@ import { SectionLink, navigate, warmEditor, clientScreen } from "./navigation";
 import { set, del, get } from "idb-keyval";
 import {
   syncItem,
+  guestProjects,
   localEntries,
   syncWarning,
   type CloudRecord,
   type LocalItem,
 } from "./cloud";
 import { requestLibrary } from "./libraryClient";
+import { AccountAction } from "./AccountAction";
 import { Bar, launch, useConfirmation, useTask } from "./kit";
 import { Button } from "./ui/button";
 import { Input } from "./ui/input";
@@ -40,6 +42,7 @@ import {
 } from "lucide-react";
 import {
   compose,
+  guestOwner,
   looks,
   draftKey,
   projectPrefix,
@@ -145,6 +148,7 @@ function previewKey(row: Pick<CloudRecord, "id" | "modified">) {
 function usePreviews(owner: string, draft: boolean, visible: Tile[]) {
   const [previews, setPreviews] = useState(() => new Map<string, string>());
   useEffect(() => {
+    if (owner === guestOwner) return;
     const remote = visible.filter((item) => !item.project && !item.thumb);
     const ids = remote
       .filter((item) => !previews.has(previewKey(item)))
@@ -457,6 +461,20 @@ export default function Home({
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
+  const guest = m.owner === guestOwner;
+  const [canImport, offerImport] = useState(false);
+  useEffect(() => {
+    if (guest || !(dash || library)) return;
+    let current = true;
+    guestProjects(m.owner)
+      .then((found) => {
+        if (current) offerImport(found);
+      })
+      .catch(() => {});
+    return () => {
+      current = false;
+    };
+  }, [dash, library, m.owner, guest]);
   const content = useRef<HTMLElement>(null);
   const deletedIndex = useRef<number | null>(null);
   useEffect(() => {
@@ -516,6 +534,12 @@ export default function Home({
     // Device storage can contain old revisions and lack cloud-only projects.
     // Publish one reconciled list, keeping the current shelves while we wait.
     if (request !== refreshId.current) return;
+    if (guest) {
+      store(localDrafts);
+      list(localCopies);
+      setLoading(false);
+      return;
+    }
     old(
       data.filter(
         ([k, v]) =>
@@ -610,10 +634,29 @@ export default function Home({
         });
   }, [dash, flow]);
   useEffect(() => {
-    open(null);
+    open(
+      path === "create" && new URLSearchParams(location.search).has("poster")
+        ? "single"
+        : null,
+    );
     toggle(false);
     filter("All");
   }, [path]);
+  async function copyGuestDesigns() {
+    if (
+      !(await confirm(
+        "Back up designs on this device?",
+        "Copy drafts and saved copies from this browser to " +
+          m.display +
+          "’s account, including images and reviews? The originals stay in this browser. Only copy your own work.",
+        "Copy designs",
+      ))
+    )
+      return;
+    await guestProjects(m.owner, true);
+    offerImport(false);
+    await refresh();
+  }
   async function migrate() {
     if (
       !(await confirm(
@@ -807,6 +850,7 @@ export default function Home({
                             ? " will be removed from your account and this device."
                             : " will be removed from this device."),
                         "Delete draft",
+                        true,
                       )
                     ) {
                       setDeleting(true);
@@ -860,7 +904,7 @@ export default function Home({
       >
         <div className="homeTitle">
           <div>
-            {dash && <p>Welcome, {m.display}</p>}
+            {dash && !guest && <p>Welcome, {m.display}</p>}
             <h1>
               {dash
                 ? "Your studio"
@@ -895,6 +939,34 @@ export default function Home({
             </Button>
           )}
         </div>
+        {library && guest && (
+          <div className="deviceNotice localLibrary">
+            <span>
+              <strong>Saved on this device</strong> Clearing site data removes
+              these designs.
+            </span>
+            <AccountAction feature="backup" />
+          </div>
+        )}
+        {(library || dash) && canImport && (
+          <div className="deviceNotice">
+            <span>You have designs saved on this device.</span>
+            <Button
+              variant="outline"
+              disabled={busy}
+              onClick={() => run(copyGuestDesigns)}
+            >
+              Copy to my account
+            </Button>
+            <Button
+              variant="ghost"
+              disabled={busy}
+              onClick={() => offerImport(false)}
+            >
+              Later
+            </Button>
+          </div>
+        )}
         {library && (
           <div
             className="collectionFilter segment"
@@ -1051,7 +1123,11 @@ export default function Home({
         {library && !loading && !items.length && !saved.length && (
           <div className="empty">
             <h2>Your next design starts here.</h2>
-            <p>Drafts and saved copies sync to your account as you work.</p>
+            <p>
+              {guest
+                ? "Drafts and saved copies will appear here in this browser."
+                : "Drafts and saved copies sync to your account as you work."}
+            </p>
             <Button asChild>
               <SectionLink href="/create">Create a design</SectionLink>
             </Button>

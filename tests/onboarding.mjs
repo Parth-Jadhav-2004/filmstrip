@@ -31,7 +31,7 @@ try {
     }
   }
   await page.goto(base + "/dashboard");
-  await page.waitForURL("**/login");
+  await page.getByRole("heading", { name: "Your studio" }).waitFor();
   await page.goto(base);
   await layout("landing");
   await page.emulateMedia({ reducedMotion: "reduce" });
@@ -50,7 +50,7 @@ try {
   assert.equal(themes.size, 3);
   await page.getByText("Desert", { exact: true }).waitFor();
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.getByText("Get started").click();
+  await page.goto(base + "/signup");
   await page.waitForURL("**/signup");
   await page.getByLabel("Password", { exact: true }).waitFor();
   await layout("signup");
@@ -125,7 +125,6 @@ try {
   await strip.getByRole("button", { name: original, exact: true }).click();
   assert.equal(await active.innerText(), original);
   await layout("studio");
-  await click("Look");
   await click("Layout");
   await click("Done");
   await page.getByRole("link", { name: "Filmstrip dashboard" }).click();

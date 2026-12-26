@@ -156,6 +156,7 @@ try {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator(".studio[data-collapsed=true]").waitFor();
   await click("Film");
+  await click("Artwork");
   await page
     .locator("aside input[type=file]")
     .setInputFiles("public/film/b4.jpg");
@@ -165,6 +166,7 @@ try {
   );
   await ready();
   assert(await page.evaluate(() => document.body.scrollWidth <= innerWidth));
+  await click("Diary");
   await click("Import from Letterboxd");
   await page
     .getByRole("dialog")
@@ -196,8 +198,8 @@ try {
   }
   await page.route("**/api/catalog?*", (route) => route.fulfill({ json: [] }));
   await click("Use top four");
-  await click("Look");
   await click("Layout");
+  await click("Backdrop");
   await page
     .locator("aside input[type=file]")
     .setInputFiles("public/film/b3.jpg");

@@ -1,0 +1,332 @@
+.profileSettings {
+  --selection: #ffce77;
+  display: grid;
+  grid-template-columns: minmax(174px, 1fr) minmax(0, 2.6fr);
+  gap: clamp(42px, 6vw, 92px);
+  max-width: 920px;
+  margin: clamp(36px, 6vh, 80px) auto 0;
+}
+
+.profileSettings h1 {
+  font:
+    680 34px/1.15 "Geist Variable",
+    sans-serif;
+  text-transform: none;
+  letter-spacing: -0.045em;
+}
+.profileSections {
+  display: grid;
+  gap: 4px;
+  margin-top: 26px;
+}
+.profileSections button {
+  min-height: 46px;
+  padding: 0 14px;
+  border-radius: 12px;
+  justify-content: start;
+  gap: 12px;
+  color: #bbb;
+  font-size: 15px;
+}
+.profileSettings .profileSections button[aria-pressed="true"] {
+  background: #1a1a1a;
+  color: #fff;
+  font-weight: 620;
+}
+.profileSections button[aria-pressed="true"] svg {
+  color: var(--selection);
+}
+.profilePanel {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.profilePanel h2 {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 26px;
+  font-size: 24px;
+  line-height: 39px;
+}
+.profilePanel :is(.stack, .profileAccount) {
+  gap: 18px;
+}
+.profilePanel p {
+  font-size: 14px;
+  line-height: 1.45;
+}
+.profilePanel button[data-slot="button"],
+.profilePanel [data-slot="input"],
+.profilePanel [data-slot="select-trigger"] {
+  border-radius: 10px;
+}
+.profilePanel .photoRow {
+  isolation: isolate;
+  position: relative;
+  padding: 24px;
+  margin-bottom: 4px;
+  overflow: hidden;
+  border-radius: 16px;
+  background: #171513;
+}
+.profilePanel .photoBackdrop {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 78%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 49%;
+  opacity: 0.8;
+  mask-image: linear-gradient(to right, transparent, #000 60%);
+  z-index: -1;
+}
+.profilePanel .portrait {
+  width: 74px;
+  height: 74px;
+  margin-right: 8px;
+  border: 2px solid #fffc;
+  background: #242424;
+}
+.profilePanel [data-slot="avatar-fallback"] {
+  font-size: 26px;
+  color: white;
+}
+.profilePanel .portrait svg {
+  width: 32px;
+  height: 32px;
+}
+.profilePanel .photoRow button {
+  background: #101010e6;
+  border: 1px solid #ffffff40;
+}
+.profilePanel .photoRow button:hover {
+  background: #222;
+}
+.profileUsernameNote,
+.profileSave,
+.profileStorage,
+.profileLogin {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.profileUsernameNote {
+  margin-top: -14px;
+  justify-content: space-between;
+}
+.profileUsernameNote p {
+  font-size: 13px;
+}
+.profileUsernameNote button {
+  gap: 2px;
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--selection);
+}
+.profileSave {
+  flex-wrap: wrap;
+}
+.profileSave:empty {
+  display: none;
+}
+.profileSave button {
+  margin-left: auto;
+  padding-inline: 22px;
+}
+.profileSave p[role="status"] {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--selection);
+}
+.profileStorage,
+.profileAccount {
+  margin-top: 26px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line);
+}
+.profileStorage {
+  flex-wrap: wrap;
+  justify-content: space-between;
+}
+.profileStorage p {
+  flex: 1 1 118px;
+}
+.profileStorage .accountTrigger {
+  min-height: 44px;
+}
+.profileAccount {
+  display: grid;
+}
+.profileAccount .actions {
+  flex-wrap: wrap;
+}
+.profileAccount form {
+  margin-left: auto;
+}
+.profileLogin strong {
+  font-size: 16px;
+  font-weight: 600;
+  color: #f7f7f7;
+}
+.profileLogin .loginName {
+  display: flex;
+  align-items: baseline;
+  gap: 4px 10px;
+  flex-wrap: wrap;
+  font-size: 14px;
+  color: #bbb;
+  margin-bottom: 4px;
+}
+.profilePanel .stylePreferences h3 {
+  font-size: 15px;
+  margin-bottom: -8px;
+  font-weight: 580;
+}
+.profilePanel .selectedStyle {
+  float: right;
+  color: var(--selection);
+  font-size: 14px;
+  font-weight: 500;
+}
+.profilePanel .looks {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: clamp(6px, 1vw, 14px);
+}
+.lookPreview {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+}
+.lookPreview img {
+  width: 100%;
+  aspect-ratio: 4/5;
+  object-fit: cover;
+}
+.lookPreview svg {
+  position: absolute;
+  bottom: 5px;
+  right: 5px;
+  height: 20px;
+  width: 20px;
+  padding: 3px;
+  border-radius: 50%;
+  background: var(--selection);
+  color: #111;
+  stroke-width: 3;
+}
+.profilePanel .looks [aria-pressed="true"] .lookPreview {
+  outline: 2px solid var(--selection);
+  outline-offset: 2px;
+}
+.profilePanel .choices [aria-pressed="true"] {
+  color: var(--selection);
+  border-color: #977238;
+  background: #231c12;
+}
+.profilePanel .connection {
+  overflow-wrap: anywhere;
+}
+.profilePanel .miniFilms > * {
+  min-width: 0;
+  max-width: 80px;
+  border-radius: 5px;
+}
+@media (max-width: 860px) {
+  .profileSettings {
+    margin-top: 22px;
+    gap: 20px;
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 570px;
+  }
+  .profileSettings h1 {
+    font-size: 30px;
+  }
+  .profileSections {
+    grid-template-columns: 1fr 0.9fr 1.25fr;
+    background: #161616;
+    margin-top: 16px;
+    padding: 4px;
+    border-radius: 14px;
+  }
+  .profileSections button {
+    min-height: 44px;
+    padding: 0;
+    font-size: 14px;
+    justify-content: center;
+    gap: 6px;
+  }
+  .profileSettings .profileSections button[aria-pressed="true"] {
+    background: #302719;
+    color: var(--selection);
+  }
+  .profilePanel h2 {
+    line-height: 1.2;
+    font-size: 19px;
+    margin-bottom: 14px;
+  }
+  .profilePanel:has(.photoRow) h2 {
+    display: none;
+  }
+  .profilePanel .photoRow {
+    padding: 16px;
+    gap: 8px;
+  }
+  .profilePanel .portrait {
+    width: 58px;
+    height: 58px;
+    margin: 0;
+  }
+  .profilePanel :is(.stack, .profileAccount) {
+    gap: 14px;
+  }
+  .profileSave button {
+    width: 100%;
+  }
+  .profileStorage,
+  .profileAccount {
+    margin-top: 20px;
+    padding-top: 16px;
+    gap: 8px;
+  }
+}
+@media (max-width: 480px) {
+  .profileAccount .actions {
+    gap: 4px;
+  }
+  .profileAccount .actions button {
+    padding-inline: 9px;
+    font-size: 13px;
+  }
+  .profileSections svg {
+    display: none;
+  }
+  .profilePanel .choices {
+    display: grid;
+    grid-template-columns: 0.8fr 1fr 1.3fr;
+    gap: 4px;
+  }
+  .profilePanel .choices button[data-slot="button"] {
+    font-size: 13px;
+    white-space: normal;
+    line-height: 1.2;
+    padding: 0 3px;
+  }
+  .profilePanel .photoRow button {
+    padding-inline: 9px;
+  }
+  .profilePanel .photoRow:has(button + button) {
+    padding-inline: 10px;
+    gap: 5px;
+    flex-wrap: wrap;
+  }
+  .profilePanel .photoRow button svg {
+    display: none;
+  }
+  .profilePanel .photoBackdrop {
+    width: 64%;
+  }
+  .profileUsernameNote {
+    margin-top: -7px;
+  }
+}

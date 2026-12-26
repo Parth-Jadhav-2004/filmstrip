@@ -1,0 +1,708 @@
+.accountTrigger[data-slot="dialog-trigger"] {
+  gap: 7px;
+  min-height: 40px;
+  padding: 0 13px;
+  border: 1px solid #393939;
+  border-radius: 10px;
+  background: #1c1c1c;
+  color: #f3f3f3;
+  font-size: 13px;
+  font-weight: 550;
+}
+.accountTrigger[data-slot="dialog-trigger"]:hover {
+  background: #262626;
+}
+.storyTools .accountTrigger {
+  display: flex;
+  margin-top: 10px;
+}
+.accountPrompt[data-slot="dialog-content"] {
+  transform: translate(-50%, -50%);
+  width: min(400px, calc(100% - 32px));
+  max-height: calc(100dvh - 32px);
+  overflow: auto;
+  padding: 26px;
+  gap: 10px;
+  background: #131313;
+  border: 1px solid #363636;
+  border-radius: 20px;
+  box-shadow: 0 22px 80px #0009;
+}
+.accountPrompt .promptIcon {
+  width: 26px;
+  height: 26px;
+  margin-bottom: 8px;
+  color: #ffc86c;
+}
+.accountPrompt [data-slot="dialog-title"] {
+  outline: none;
+  font:
+    650 23px/1.15 "Geist Variable",
+    sans-serif;
+  letter-spacing: -0.035em;
+  text-transform: none;
+}
+.accountPrompt [data-slot="dialog-description"] {
+  font-size: 15px;
+  line-height: 1.5;
+  color: #bcbcbc;
+}
+.promptActions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+  margin-top: 14px;
+}
+.promptActions a {
+  height: 44px;
+  border-radius: 12px;
+}
+.promptActions a:first-child {
+  color: #111;
+  background: white;
+}
+.portrait [data-slot="avatar-fallback"] svg {
+  color: #ddd;
+  width: 52%;
+  height: 52%;
+}
+.frame .profileLink[aria-current] .portrait {
+  outline: 2px solid #ffc86c;
+  outline-offset: 2px;
+}
+.studio .toolHeading {
+  font:
+    640 23px/1.15 "Geist Variable",
+    sans-serif;
+  letter-spacing: -0.035em;
+  text-transform: none;
+}
+.studio aside .panel[data-tool="Film"] {
+  padding: 20px;
+  gap: 12px;
+}
+.studio .panel .selected {
+  gap: 12px;
+  margin-top: 4px;
+}
+.studio .panel .selected img:not(.filmScene) {
+  width: 48px;
+  height: 72px;
+  flex: none;
+}
+.studio .panel .selected:has(.filmScene) {
+  position: relative;
+  isolation: isolate;
+  background: #191919;
+  padding: 12px;
+  border-radius: 14px;
+  overflow: hidden;
+  border: 1px solid #ffffff12;
+  gap: 9px;
+}
+.studio .panel .selected img.filmScene {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  opacity: 0.27;
+  mask-image: linear-gradient(to right, #0002, #000);
+  z-index: -1;
+  border-radius: 0;
+  box-shadow: none;
+}
+.studio .panel .selected:has(.filmScene) .search {
+  background: #111d;
+  border-color: #ffffff40;
+  padding-inline: 8px;
+}
+.studio .panel .selected:has(.filmScene) .filmTitle h2 {
+  font-size: 16px;
+}
+.filmTitle {
+  flex: 1;
+  min-width: 0;
+}
+.studio .panel .filmTitle h2 {
+  font-size: 17px;
+  line-height: 1.25;
+  font-weight: 630;
+  letter-spacing: -0.025em;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+.studio .panel .filmTitle p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #aaa;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.studio .selected button.search {
+  width: auto;
+  height: 38px;
+  gap: 6px;
+  background: #202020;
+  border: 1px solid #373737;
+  font-size: 13px;
+  font-weight: 520;
+  color: #fafafa;
+  padding-inline: 10px;
+}
+.studio .panel .filmLinks,
+.studio .panel .diaryTools,
+.studio .panel .toolSections {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.studio .panel .filmLinks {
+  margin-block: -6px;
+}
+.filmLinks button,
+.diaryTools button,
+.artworkTitle button,
+.toolSections button {
+  font-size: 13px;
+  font-weight: 520;
+  gap: 6px;
+  color: #ccc;
+}
+.filmLinks button,
+.diaryTools button,
+.toolSections button {
+  min-width: 0;
+  flex: 1;
+}
+.studio .panel .diaryTools button {
+  height: 58px;
+  flex-direction: column;
+  gap: 5px;
+  padding: 0;
+  margin: 0;
+  background: #1c1c1c;
+  border: 1px solid #303030;
+  border-radius: 12px;
+  color: #eee;
+}
+.studio .panel .diaryTools small {
+  color: #c1b5a2;
+  font-size: 12px;
+  font-weight: 460;
+}
+.diaryTools button img {
+  height: 16px;
+  object-fit: contain;
+}
+.studio .panel .artworkTitle {
+  padding-top: 10px;
+  margin-top: 4px;
+  border-top: 1px solid #2e2e2e;
+  gap: 12px;
+}
+.artworkTitle h3 {
+  margin-right: auto;
+}
+.studio .artworkTitle .upload {
+  color: #ffc86c;
+  padding: 0 4px;
+  margin: 0;
+}
+.studio .panel .media {
+  margin-top: -8px;
+  gap: 0;
+}
+.studio .panel .media button {
+  flex: 1;
+  padding: 0;
+  font-weight: 520;
+}
+.studio .panel .media button[aria-pressed="true"] {
+  border-color: #ffc86c;
+}
+.studio .panel .gallery {
+  display: flex;
+  position: relative;
+  padding: 4px;
+  margin-inline: -4px;
+  gap: 10px;
+  overflow-x: auto;
+  scroll-snap-type: x proximity;
+  scroll-padding: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #535353 transparent;
+}
+.studio .panel .gallery button {
+  flex: none;
+  height: 80px;
+  scroll-snap-align: start;
+  background: #222;
+}
+.studio .panel .gallery.poster button {
+  height: 96px;
+}
+.studio .panel .gallery.logo img {
+  padding: 6px;
+}
+.studio .panel .gallery button[aria-pressed="true"] {
+  outline-color: #ffc86c;
+}
+.studio .panel .gallery span {
+  background: #ffc86c;
+}
+.gallery.expanded.still {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.gallery.expanded.poster {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.gallery.expanded {
+  padding: 4px;
+  gap: 12px;
+}
+.gallery.expanded button[aria-pressed="true"] {
+  outline-color: #ffc86c;
+}
+.gallery.expanded span {
+  background: #ffc86c;
+}
+.studio .panel .slots button {
+  aspect-ratio: auto;
+  height: 50px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  line-height: 1.15;
+  overflow: hidden;
+}
+@media (min-width: 861px) and (max-height: 759px) {
+  .studio aside .panel[data-tool="Film"] {
+    gap: 8px;
+    padding: 14px 18px;
+  }
+}
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
+  .studio aside .panel[data-tool] {
+    padding: 0 14px 12px;
+    gap: 6px;
+    scroll-padding-top: 46px;
+  }
+  .studio .panel .toolSections {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    background: #161616;
+    border-bottom: 1px solid #333;
+  }
+  .studio .panel .toolSections button {
+    min-height: 44px;
+    border-radius: 0;
+    border-bottom: 2px solid transparent;
+  }
+  .studio .panel .toolSections button[aria-pressed="true"] {
+    color: #ffc86c;
+    border-color: currentColor;
+  }
+  .studio .panel[data-tool="Film"] .rating {
+    order: 0;
+  }
+  .studio .panel .filmLinks {
+    margin: 0;
+  }
+  .studio .panel .selected {
+    margin: 0;
+  }
+  .studio .panel .selected img:not(.filmScene) {
+    width: 34px;
+    height: 51px;
+  }
+  .studio .panel .diaryTools {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    margin-top: 6px;
+  }
+  .studio .panel .diaryTools .import {
+    grid-column: 1/-1;
+    flex-direction: row;
+  }
+  .studio .panel .artworkTitle {
+    margin: 0;
+    padding: 0;
+    border: 0;
+    justify-content: space-between;
+  }
+  .studio .panel .artworkTitle .upload {
+    margin-left: auto;
+  }
+  .studio .panel .media {
+    margin-top: 0;
+  }
+  .studio
+    .panel[data-tool="Film"]
+    :is(
+      .search,
+      .filmLinks button,
+      .media button,
+      .artworkTitle button,
+      .segment button
+    ) {
+    min-height: 44px;
+  }
+}
+@media (max-width: 860px) and (orientation: portrait) {
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(.panel[data-tool]) {
+    --tray: clamp(288px, 50%, 358px);
+  }
+}
+.studio .panel[data-tool] h3 {
+  font-size: 16px;
+  font-weight: 610;
+  letter-spacing: -0.02em;
+}
+.studio .panel[data-tool] .field {
+  gap: 7px;
+  color: #ccc;
+  font-size: 13px;
+}
+.studio .panel[data-tool] .field :is(input, textarea, button) {
+  color: #fafafa;
+}
+.studio .panel .range .row {
+  font-size: 13px;
+  color: #ddd;
+}
+.studio .panel .range output {
+  font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  color: #ffc86c;
+}
+.studio .panel .sizes {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 9px;
+}
+.studio .panel .sizes button {
+  gap: 4px;
+  padding: 12px 0;
+  border-radius: 11px;
+  border: 1px solid #333;
+}
+.studio .panel .sizes span {
+  margin-bottom: 4px;
+}
+.sizes strong {
+  font-weight: 570;
+}
+.sizes small {
+  font-size: 12px;
+  color: #aaa;
+}
+.studio .panel .layouts:not(.templateStrip) button[aria-pressed="true"] {
+  outline: 0;
+  background: #2b2317;
+  box-shadow: inset 0 0 0 1px #a17c40;
+  color: #ffc86c;
+}
+.studio .panel .sizes [aria-pressed="true"] span {
+  border-color: currentColor;
+}
+.studio .panel .templateStrip {
+  display: flex;
+  gap: 12px;
+  padding: 4px;
+  margin-inline: -4px;
+  overflow: auto hidden;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: 4px;
+  scrollbar-width: thin;
+  scrollbar-color: #535353 transparent;
+}
+.templatePicker {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(86px, 1fr));
+  padding: 4px;
+  gap: 16px 12px;
+}
+.studio .panel .templateStrip button,
+.templatePicker button {
+  padding: 0 0 4px;
+  flex-direction: column;
+  background: transparent;
+  gap: 8px;
+  font-size: 13px;
+  color: #ccc;
+  scroll-snap-align: start;
+  min-width: 0;
+}
+.studio .panel .templateStrip button {
+  flex: 0 0 clamp(78px, 26%, 110px);
+}
+.templateStrip img,
+.templatePicker img {
+  width: 100%;
+  aspect-ratio: 4/5;
+  object-fit: cover;
+  border-radius: 8px;
+}
+.studio .panel .templateStrip button[aria-pressed="true"],
+.templatePicker button[aria-pressed="true"] {
+  color: #ffc86c;
+  outline: 0;
+}
+:is(.templateStrip, .templatePicker) button[aria-pressed="true"] img {
+  outline: 2px solid #ffc86c;
+  outline-offset: 2px;
+}
+.effectControls,
+.layerAppearance,
+.studio .layerPosition,
+.metadataFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+}
+.layerAppearance:empty {
+  display: none;
+}
+.layerAppearance > :only-child {
+  grid-column: 1/-1;
+}
+.layerAppearance [data-slot="select-trigger"] {
+  width: 100%;
+}
+.layerAppearance .fieldTitle {
+  font-size: 13px;
+  margin-bottom: 7px;
+}
+.metadataFields > h3,
+.metadataFields
+  .field:has(
+    [name="title"],
+    [name="director"],
+    [name="topLabel"],
+    [name="heading"],
+    [name="subheading"]
+  ) {
+  grid-column: 1/-1;
+}
+.studio .panel .checks {
+  gap: 6px 12px;
+}
+.studio .panel .checkField {
+  font-size: 14px;
+  min-height: 36px;
+}
+.studio .presetActions {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  align-items: center;
+}
+.studio .panel[data-tool="Style"] .layouts button {
+  padding: 8px 2px;
+}
+.studio .panel .field input[type="color"] {
+  padding: 3px;
+  border-radius: 10px;
+  background: #222;
+}
+.studio .panel .field input[type="color"]::-webkit-color-swatch-wrapper {
+  padding: 0;
+}
+.studio .panel .field input[type="color"]::-webkit-color-swatch {
+  border-radius: 7px;
+  border: none;
+}
+@media (min-width: 861px) {
+  .studio aside .panel:not([data-tool="Film"]) {
+    padding: 20px;
+    gap: 14px;
+  }
+  .studio .panel[data-tool] > h3 {
+    margin-top: 4px;
+  }
+  .studio .panel[data-tool="Style"] .layouts {
+    gap: 8px;
+  }
+  .studio .panel .rating .icon {
+    width: 40px;
+    height: 40px;
+  }
+  .studio .panel .diaryTools button:hover,
+  .studio .panel .filmLinks button:hover,
+  .studio .selected button.search:hover {
+    color: white;
+    background: #292929;
+  }
+  .studio .panel .link,
+  .studio .panel .artworkTitle button {
+    padding-inline: 6px;
+  }
+  .studio .panel .ratingStepper,
+  .studio .panel .ratingStepper output {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .studio .panel .ratingStepper output svg {
+    fill: currentColor;
+    color: #ffc86c;
+  }
+}
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
+  .studio aside .panel[data-tool]:not([data-tool="Film"]) {
+    padding: 0 14px 14px;
+    gap: 10px;
+  }
+  .studio .panel .toolSections button:hover {
+    background: transparent;
+  }
+  .studio .panel .toolSections button[aria-pressed="true"] {
+    color: #ffc86c;
+    font-weight: 620;
+  }
+  .studio .panel .filmTitle h2 {
+    -webkit-line-clamp: 1;
+    font-size: 16px;
+  }
+  .studio .panel .layouts:not(.templateStrip) {
+    gap: 8px;
+  }
+  .studio .panel .layouts button {
+    min-height: 44px;
+  }
+  .studio .panel .fontChoices {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    margin-top: 4px;
+  }
+  .studio .panel .fontChoices button {
+    grid-column: span 2;
+    font-size: 16px !important;
+  }
+  .studio .panel .fontChoices button:nth-child(-n + 2) {
+    grid-column: span 3;
+  }
+  .studio .panel[data-tool="Text"] .checks {
+    row-gap: 1px;
+  }
+  .studio .panel[data-tool="Text"] textarea {
+    min-height: 80px;
+  }
+  .studio .panel .metadataFields {
+    gap: 7px 10px;
+  }
+  .studio .panel .metadataFields .field:has([name="subheading"]) {
+    grid-column: auto;
+  }
+  .studio aside .panel[data-tool="Text"] {
+    padding-bottom: 6px;
+    gap: 6px;
+  }
+  .studio aside .panel[data-tool="Text"]:has(.checks) {
+    gap: 4px;
+    padding-bottom: 4px;
+  }
+  .studio .panel[data-tool="Layout"] .hint {
+    font-size: 13px;
+    line-height: 1.3;
+  }
+  .studio
+    .panel
+    .metadataFields:has([name="topLabel"])
+    .field:has([name="title"], [name="topLabel"]) {
+    grid-column: auto;
+  }
+  .studio .panel .metadataFields .field {
+    gap: 4px;
+  }
+  .studio .panel .metadataFields input {
+    padding-inline: 8px;
+  }
+  .studio .panel[data-tool="Text"] .checkField {
+    min-height: 42px;
+  }
+  .studio .panel .range [data-slot="slider"] {
+    min-height: 40px;
+  }
+  .studio .panel .templateStrip {
+    scrollbar-width: none;
+  }
+  .studio .panel .segment button[aria-pressed="true"] {
+    color: #ffc86c;
+    background: #302719;
+  }
+  .studio .panel .ratingStepper output svg {
+    color: #ffc86c;
+  }
+  .studio .panel .media button[aria-pressed="true"] {
+    color: #ffc86c;
+  }
+  .studio .panel .effectControls {
+    padding-top: 6px;
+  }
+}
+@media (max-height: 660px) and (orientation: portrait) {
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(.panel[data-tool]) {
+    --tray: clamp(226px, calc(100% - 280px), 328px);
+  }
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(.panel[data-tool="Style"]) {
+    --tray: clamp(226px, calc(100% - 292px), 328px);
+  }
+  .studio aside .panel[data-tool="Film"] {
+    gap: 2px;
+    padding-bottom: 0;
+  }
+  .studio .panel .selected img:not(.filmScene) {
+    width: 28px;
+    height: 42px;
+  }
+  .studio .panel[data-tool="Film"] .segment {
+    padding: 1px;
+    border-block: 0;
+  }
+  .studio aside .panel[data-tool]:not([data-tool="Film"]) {
+    gap: 5px;
+    padding-bottom: 4px;
+  }
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(
+      .panel[data-tool="Text"],
+      .panel .slots
+    ) {
+    --tray: min(336px, 59%);
+  }
+  .studio .panel .slots button {
+    height: 44px;
+  }
+  .studio .panel .templateStrip button {
+    flex-basis: 70px;
+    gap: 5px;
+    font-size: 12px;
+  }
+  .studio .panel .fontChoices button {
+    font-size: 14px !important;
+  }
+}
+@media (max-width: 860px) and (orientation: portrait) and (min-height: 661px) {
+  html:not([data-keyboard]) .studio[data-collapsed="false"]:has(.panel .slots) {
+    --tray: 358px;
+  }
+  .studio aside .panel[data-tool="Film"]:has(.slots) {
+    gap: 4px;
+    padding-bottom: 4px;
+  }
+  .studio .panel:has(.slots) .segment {
+    padding: 1px;
+  }
+  .studio .panel .slots button {
+    height: 44px;
+  }
+}

@@ -1,8 +1,12 @@
 import { publicFeed } from "./feed";
 export async function GET(req: Request) {
-  const user =
-    new URL(req.url).searchParams.get("user")?.trim().replace(/^@/, "") || "";
-  const feed = await publicFeed(user, "diary");
+  const params = new URL(req.url).searchParams;
+  const user = params.get("user")?.trim().replace(/^@/, "") || "";
+  const monthly = params.get("view") === "monthly";
+  const feed = await publicFeed(user, monthly ? "archive" : "diary");
   if (!Array.isArray(feed)) return feed;
-  return Response.json(feed, { headers: { "Cache-Control": "no-store" } });
+  return Response.json(
+    monthly ? { films: feed, source: "feed", month: "" } : feed,
+    { headers: { "Cache-Control": "no-store" } },
+  );
 }

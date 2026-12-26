@@ -1,7 +1,7 @@
-import { createStore, get, promisifyRequest, update } from "idb-keyval";
+import { createStore, get, set, promisifyRequest, update } from "idb-keyval";
 import { requestLibrary, LibraryError } from "./libraryClient";
 import type { Project } from "./model";
-import { draftKey, projectPrefix } from "./profile";
+import { draftKey, guestOwner, projectPrefix } from "./profile";
 
 export type CloudRecord = { id: string; name: string; modified: number };
 export type LocalItem = {
@@ -31,12 +31,14 @@ function prefixRange(prefix: string) {
 export async function localEntries<T>(owner: string, includeDrafts = false) {
   // Keep ranges in IndexedDB key order without scanning other accounts.
   const ranges = [prefixRange(projectPrefix(owner))];
-  if (includeDrafts)
-    ranges.unshift(
-      prefixRange("filmstrip-project-"),
-      IDBKeyRange.only("filmstrip-v1"),
-      prefixRange(draftKey(owner) + ":"),
-    );
+  if (includeDrafts) {
+    ranges.unshift(prefixRange(draftKey(owner) + ":"));
+    if (owner !== guestOwner)
+      ranges.unshift(
+        prefixRange("filmstrip-project-"),
+        IDBKeyRange.only("filmstrip-v1"),
+      );
+  }
   return deviceStore("readonly", async (store) => {
     const reads = ranges.map((range) => ({
       keys: store.getAllKeys(range),
@@ -54,6 +56,51 @@ export async function localEntries<T>(owner: string, includeDrafts = false) {
   });
 }
 
+// Check just the keys until the member consents. Commit the new projects and
+// their import markers together, so a retry or another tab cannot duplicate them.
+export async function guestProjects(owner: string, copy = false) {
+  if (owner === guestOwner) return false;
+  const marker = "filmstrip:" + owner + ":guest-imports";
+  return deviceStore(copy ? "readwrite" : "readonly", async (store) => {
+    const history = store.get(marker);
+    const groups = [true, false].map((draft) => ({
+      draft,
+      keys: store.getAllKeys(prefixRange(keyFor(guestOwner, "", draft))),
+    }));
+    let available = false;
+    // IndexedDB processes requests in order within this transaction.
+    groups[1].keys.onsuccess = () => {
+      const imported = new Set<string>(history.result);
+      for (const { draft, keys } of groups) {
+        for (const key of keys.result as string[]) {
+          if (imported.has(key)) continue;
+          available = true;
+          if (!copy) return;
+          const read = store.get(key);
+          read.onsuccess = () => {
+            const item: LocalItem = read.result;
+            if (!item?.project) return;
+            const id = crypto.randomUUID();
+            store.add(
+              {
+                ...item,
+                id,
+                revision: undefined,
+                pending: crypto.randomUUID(),
+              },
+              keyFor(owner, id, draft),
+            );
+          };
+          imported.add(key);
+        }
+      }
+      if (copy && available) store.put([...imported], marker);
+    };
+    await promisifyRequest(store.transaction);
+    return available;
+  });
+}
+
 export async function openDraft(
   owner: string,
   id: string,
@@ -61,6 +108,7 @@ export async function openDraft(
 ) {
   const key = keyFor(owner, id, true);
   const local = await get<LocalItem>(key);
+  if (owner === guestOwner) return local;
   // A fresh library listing already checked this exact cloud revision.
   // Direct URLs and stale listings still need a server check.
   if (
@@ -117,6 +165,7 @@ export function saveLocal(
   draft: boolean,
   item: LocalItem,
 ) {
+  if (owner === guestOwner) return set(keyFor(owner, id, draft), item);
   return update<LocalItem>(keyFor(owner, id, draft), (current) => ({
     ...item,
     revision: current?.revision,
@@ -125,6 +174,7 @@ export function saveLocal(
 }
 
 export async function syncItem(owner: string, id: string, draft: boolean) {
+  if (owner === guestOwner) return;
   const key = keyFor(owner, id, draft);
   async function send() {
     const current = await get<LocalItem>(key);
