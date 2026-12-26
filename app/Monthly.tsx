@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useMemo } from "react";
 import {
   Anchor,
   Box,
@@ -37,6 +37,7 @@ import {
   type PosterHit,
   drawStory,
   paginate,
+  visibleFilms,
   type Layout,
   type Artwork,
 } from "./story";
@@ -80,13 +81,14 @@ export default function Monthly({
   const month = log?.month || monthKey(),
     films = log?.films ?? empty;
   const loading = !!request;
-  const [error, fail] = useState(""),
-    [done, progress] = useState(0);
+  const [error, fail] = useState("");
+  const [fontsReady, setFontsReady] = useState(false);
   const [layout, setLayout] = useState<Layout>("Auto"),
     [page, turn] = useState(0),
     [ratings, rate] = useState(true);
-  const [originals, setImages] = useState<Images>(),
+  const [snapshot, setImages] = useState<{ films: Film[]; images: Images }>(),
     [saving, save] = useState(false);
+  const originals = snapshot?.films === films ? snapshot.images : undefined;
   const [replacements, replace] = useState<Map<string, Artwork>>(new Map());
   // Identify a watch independently of the current slide or a refreshed Film object.
   const keys = useMemo(
@@ -104,6 +106,7 @@ export default function Monthly({
   const [decoding, setDecoding] = useState(false);
   const images = useMemo(() => {
     if (!originals) return;
+    if (!replacements.size) return originals;
     const result = new Map(originals);
     for (const [entry, key] of keys) {
       const edit = replacements.get(key);
@@ -111,13 +114,6 @@ export default function Monthly({
     }
     return result;
   }, [originals, replacements, keys]);
-  const [preview, show] = useState<{
-    url: string;
-    file: File;
-    hits: PosterHit[];
-    card: ReturnType<typeof paginate>[number];
-  }>();
-  const [rendering, setRendering] = useState(false);
   const link = useRef<HTMLAnchorElement>(null),
     seq = useRef(0);
   const cache = useRef(new Map<string, Promise<Artwork>>());
@@ -135,10 +131,28 @@ export default function Monthly({
   }, [log, month, visited]);
   const slides = useMemo(() => paginate(films, layout), [films, layout]);
   const editing = artIndex === null ? undefined : films[artIndex];
-  const missing = images
-    ? films.filter((f) => !images.get(f)?.poster).length
-    : 0;
   const card = slides[page];
+  const visible = useMemo(() => (card ? visibleFilms(card) : []), [card]);
+  const done = originals?.size ?? 0;
+  const missing = images
+    ? films.filter((f) => images.has(f) && !images.get(f)?.poster).length
+    : 0;
+  const ready = fontsReady && !!images && visible.every((f) => images.has(f));
+  // Keep the same slide visible while encoding an edit. Only the exact
+  // revision shown in the controls can be downloaded or shared.
+  const revision = useMemo(
+    () => ({ card, month, page, credit, colors, ratings, replacements }),
+    [card, month, page, credit, colors, ratings, replacements],
+  );
+  const [rendered, show] = useState<{
+    url: string;
+    file: File;
+    hits: PosterHit[];
+    revision: typeof revision;
+  }>();
+  const preview =
+    ready && rendered?.revision.card === card ? rendered : undefined;
+  const canExport = preview?.revision === revision && !saving && !decoding;
   function focusPoster(index: number) {
     editPoster(index);
     const hidden =
@@ -169,7 +183,7 @@ export default function Monthly({
     };
   }, [editing]);
   async function changeArt(url: string) {
-    if (!editing || decoding) return;
+    if (!editing || decoding || saving) return;
     const id = seq.current;
     setDecoding(true);
     fail("");
@@ -186,7 +200,7 @@ export default function Monthly({
     }
   }
   async function uploadPoster(file: File) {
-    if (!editing || decoding) return;
+    if (!editing || decoding || saving) return;
     if (
       !["image/jpeg", "image/png", "image/webp"].includes(file.type) ||
       file.size > 10e6
@@ -255,24 +269,39 @@ export default function Monthly({
     [],
   );
   useEffect(() => {
-    if (!films.length) return;
-    const controller = new AbortController();
-    progress(0);
-    setImages(undefined);
-    Promise.all([
-      artwork(films, cache.current, controller.signal, progress),
-      ...fonts
+    Promise.all(
+      fonts
         .slice(1, 4)
         .map((f) => document.fonts.load('38px "' + f + '"').catch(() => {})),
-    ]).then(([map]) => {
-      if (!controller.signal.aborted) setImages(map);
+    ).then(() => setFontsReady(true));
+  }, []);
+  const completesSlide = useEffectEvent(
+    (map: ReadonlyMap<Film, Artwork>, film: Film) =>
+      visible.includes(film) && visible.every((f) => map.has(f)),
+  );
+  useEffect(() => {
+    if (!films.length) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    artwork(films, cache.current, controller.signal, (count, map, film) => {
+      // Snapshot the workers' growing map. Batch background updates, but
+      // publish the selected slide immediately, even out of request order.
+      function publish() {
+        window.clearTimeout(timer);
+        timer = undefined;
+        setImages({ films, images: new Map(map) });
+      }
+      if (count === films.length || completesSlide(map, film)) publish();
+      else timer ??= window.setTimeout(publish, 200);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [films]);
   function render(i: number, hits?: PosterHit[]) {
     return drawStory(slides[i], films, images!, {
       month,
-
       credit: credit.trim(),
       page: i,
       total: slides.length,
@@ -283,20 +312,23 @@ export default function Monthly({
   }
   const filename = (i: number) =>
     "diary-" + month + "-" + String(i + 1).padStart(2, "0") + ".png";
+  // Background completions never change a settled poster. Only redraw
+  // when the active slide becomes ready or the user edits the story.
+  const drawPreview = useEffectEvent((hits: PosterHit[]) => render(page, hits));
   useEffect(() => {
-    let stop = false,
-      url = "";
-    if (!images || !card) return;
-    setRendering(true);
+    let stop = false;
+    if (!ready || !card) {
+      show(undefined);
+      return;
+    }
     const hits: PosterHit[] = [];
-    png(render(page, hits))
+    png(drawPreview(hits))
       .then((blob) => {
         if (stop) return;
-        url = URL.createObjectURL(blob);
         show({
-          url,
+          url: URL.createObjectURL(blob),
           hits,
-          card,
+          revision,
           file: new File([blob], filename(page), { type: "image/png" }),
         });
       })
@@ -305,15 +337,14 @@ export default function Monthly({
           show(undefined);
           fail("Could not create the image.");
         }
-      })
-      .finally(() => {
-        if (!stop) setRendering(false);
       });
     return () => {
       stop = true;
-      if (url) URL.revokeObjectURL(url);
     };
-  }, [card, images, page, ratings, credit, month, colors]);
+  }, [ready, revision]);
+  useEffect(() => {
+    if (rendered) return () => URL.revokeObjectURL(rendered.url);
+  }, [rendered]);
   function download(url: string, name: string) {
     if (!link.current) return;
     link.current.href = url;
@@ -321,15 +352,19 @@ export default function Monthly({
     link.current.click();
   }
   async function zip() {
+    if (!canExport || !preview || done !== films.length) return;
+    const id = seq.current;
     save(true);
     fail("");
     try {
       const { zipSync } = await import("fflate");
       const files: Record<string, Uint8Array> = {};
-      for (let i = 0; i < slides.length; i++)
-        files[filename(i)] = new Uint8Array(
-          await (await png(render(i))).arrayBuffer(),
-        );
+      for (let i = 0; i < slides.length; i++) {
+        if (id !== seq.current) return;
+        const blob = i === page ? preview.file : await png(render(i));
+        files[filename(i)] = new Uint8Array(await blob.arrayBuffer());
+      }
+      if (id !== seq.current) return;
       const url = URL.createObjectURL(
         new Blob([new Uint8Array(zipSync(files, { level: 0 }))], {
           type: "application/zip",
@@ -344,7 +379,7 @@ export default function Monthly({
     }
   }
   async function share() {
-    if (!preview) return;
+    if (!canExport || !preview) return;
     try {
       await navigator.share({ files: [preview.file] });
     } catch (e) {
@@ -489,8 +524,11 @@ export default function Monthly({
         <Box className="storyEditor">
           <Box className="storyMedia" data-detail={!!crop && detail}>
             <Box className="storyViewport">
-              {preview?.card === card ? (
-                <Box className="storyFrame">
+              {preview ? (
+                <Box
+                  className="storyFrame"
+                  aria-busy={preview.revision !== revision}
+                >
                   <Image src={preview.url} alt="Monthly Story preview" />
                   {preview.hits.map(({ film, x, y, w, h }, i) => (
                     <Button
@@ -649,7 +687,7 @@ export default function Monthly({
                 Title cards for missing artwork · {missing}
               </Text>
             )}
-            {images && (
+            {(editing || ready) && (
               <Button
                 className="subtle"
                 disabled={saving || decoding}
@@ -658,8 +696,9 @@ export default function Monthly({
                     ? editPoster(null)
                     : focusPoster(
                         films.indexOf(
-                          card.films.find((f) => !images.get(f)?.poster) ??
-                            card.films[0],
+                          card.films.find(
+                            (f) => images?.has(f) && !images.get(f)?.poster,
+                          ) ?? card.films[0],
                         ),
                       )
                 }
@@ -682,7 +721,11 @@ export default function Monthly({
                       f.date.slice(-2) +
                       " · " +
                       f.title +
-                      (!images?.get(f)?.poster ? " · " + "Missing" : ""),
+                      (!images?.has(f)
+                        ? " · Loading"
+                        : !images.get(f)?.poster
+                          ? " · Missing"
+                          : ""),
                   }))}
                   onChange={(v) => v !== null && focusPoster(Number(v))}
                 />
@@ -744,6 +787,7 @@ export default function Monthly({
                   )}
                 <UploadButton
                   className="action"
+                  disabled={saving || decoding}
                   accept="image/jpeg,image/png,image/webp"
                   onFile={uploadPoster}
                 >
@@ -766,8 +810,13 @@ export default function Monthly({
                 )}
               </Box>
             )}
+            {preview && done < films.length && (
+              <Text className="hint">
+                Loading artwork… {done} / {films.length}
+              </Text>
+            )}
             <Button
-              disabled={!preview || rendering || saving || decoding}
+              disabled={!canExport}
               className="primary"
               onClick={() =>
                 preview && download(preview.url, preview.file.name)
@@ -779,18 +828,14 @@ export default function Monthly({
             {slides.length > 1 && (
               <Button
                 className="action"
-                disabled={!preview || rendering || saving || decoding}
+                disabled={!canExport || done !== films.length}
                 onClick={zip}
               >
                 {saving ? "Rendering…" : "Download all slides as ZIP"}
               </Button>
             )}
             {preview && navigator.canShare?.({ files: [preview.file] }) && (
-              <Button
-                className="action"
-                disabled={rendering || saving || decoding}
-                onClick={share}
-              >
+              <Button className="action" disabled={!canExport} onClick={share}>
                 <Share2 />
                 Share
               </Button>

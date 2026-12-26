@@ -20,6 +20,17 @@ export function paginate(log: Film[], choice: Layout): Card[] {
   }));
 }
 
+export function visibleFilms(card: Card) {
+  if (card.layout !== "Calendar") return card.films;
+  // The calendar draws only the first poster on each day.
+  const dates = new Set<string>();
+  return card.films.filter((film) => {
+    if (dates.has(film.date)) return false;
+    dates.add(film.date);
+    return true;
+  });
+}
+
 export type Artwork = {
   poster?: HTMLImageElement;
   zoom?: number;
@@ -70,7 +81,7 @@ export async function artwork(
   films: Film[],
   cache: Map<string, Promise<Artwork>>,
   signal: AbortSignal,
-  progress: (n: number) => void,
+  progress: (n: number, images: ReadonlyMap<Film, Artwork>, film: Film) => void,
 ) {
   const images = new Map<Film, Artwork>();
   let next = 0;
@@ -82,7 +93,7 @@ export async function artwork(
       const image = await cache.get(key)!;
       if (signal.aborted) return;
       images.set(film, image);
-      progress(images.size);
+      progress(images.size, images, film);
     }
   }
   await Promise.all(Array.from({ length: Math.min(5, films.length) }, worker));

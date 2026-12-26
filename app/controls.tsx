@@ -9,11 +9,13 @@ export function UploadButton({
   children,
   className,
   accept,
+  disabled,
   onFile,
 }: {
   children: ReactNode;
   className: string;
   accept: string;
+  disabled?: boolean;
   onFile: (file: File) => void;
 }) {
   const ref = useRef<HTMLInputElement>(null);
@@ -21,6 +23,7 @@ export function UploadButton({
     <>
       <Input
         hidden
+        disabled={disabled}
         type="file"
         ref={ref}
         accept={accept}
@@ -31,6 +34,7 @@ export function UploadButton({
         }}
       />
       <Button
+        disabled={disabled}
         variant="ghost"
         className={className}
         onClick={() => ref.current?.click()}
