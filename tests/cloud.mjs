@@ -46,10 +46,34 @@ try {
     .locator(".saved")
     .filter({ hasText: "Saved to cloud" })
     .waitFor();
-  assert.equal(
-    (await call(second, { action: "list" })).drafts[0].name,
-    "Offline edit",
-  );
+  const [synced] = (await call(second, { action: "list" })).drafts;
+  assert.equal(synced.name, "Offline edit");
+
+  // A direct reopen revalidates the revision without rewriting the draft.
+  await second.addInitScript(() => {
+    window.draftWrites = 0;
+    const put = IDBObjectStore.prototype.put;
+    IDBObjectStore.prototype.put = function (value, key) {
+      if (String(key).includes(":draft:")) window.draftWrites++;
+      return put.apply(this, arguments);
+    };
+  });
+  const [response] = await Promise.all([
+    second.waitForResponse(
+      (r) =>
+        r.url() === base + "/api/library" &&
+        r.request().postDataJSON()?.action === "pull",
+    ),
+    second.reload(),
+  ]);
+  assert.equal(response.request().postDataJSON().ifRevision, synced.modified);
+  assert.deepEqual(await response.json(), {
+    unchanged: true,
+    revision: synced.modified,
+  });
+  await button(second, "Text").click();
+  assert.equal(await title(second).inputValue(), "Offline edit");
+  assert.equal(await second.evaluate(() => window.draftWrites), 0);
   console.log(
     "Cloud draft restore, named copies, stale-write protection and reconnect passed",
   );

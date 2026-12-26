@@ -122,9 +122,31 @@ try {
     name: "September",
     project: { films: [1, 2, 3, 4], style: {} },
   };
-  await call({ action: "push", id: "one", item });
+  const copy = await call({ action: "push", id: "one", item });
   const draft = { action: "push", id: "one", draft: true, item };
   const original = await call(draft);
+  const pull = {
+    action: "pull",
+    id: "one",
+    draft: true,
+    withRevision: true,
+    ifRevision: original.modified,
+  };
+  assert.deepEqual(await call(pull), {
+    unchanged: true,
+    revision: original.modified,
+  });
+  await call({ ...pull, owner: "another" }, 403);
+  for (const ifRevision of [undefined, String(original.modified), 0, 1.5])
+    assert.deepEqual(await call({ ...pull, ifRevision }), {
+      item,
+      revision: original.modified,
+    });
+  assert.deepEqual(await call({ ...pull, withRevision: false }), item);
+  assert.deepEqual(
+    await call({ ...pull, draft: false, ifRevision: copy.modified }),
+    { item, revision: copy.modified },
+  );
   assert.equal((await call()).drafts.length, 1);
   assert.equal((await call()).projects.length, 1);
   const copies = await call({ action: "list", copiesOnly: true });
@@ -136,8 +158,10 @@ try {
   assert.equal(recent.partial, false);
   await call(draft, 409);
   const edited = await call({ ...draft, modified: original.modified });
+  assert.deepEqual(await call(pull), { item, revision: edited.modified });
   await call({ ...draft, modified: original.modified }, 409);
   await call({ ...draft, action: "remove", modified: edited.modified });
+  await call({ ...pull, ifRevision: edited.modified }, 404);
   await call({ ...draft, modified: edited.modified }, 409);
   await call({ ...draft, owner: "another" }, 403);
   identity.signOut();

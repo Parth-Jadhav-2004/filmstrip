@@ -1,4 +1,4 @@
-import { get, getMany, keys, set, update } from "idb-keyval";
+import { get, getMany, keys, update } from "idb-keyval";
 import { requestLibrary, LibraryError } from "./libraryClient";
 import type { Project } from "./model";
 import { draftKey, projectPrefix } from "./profile";
@@ -50,27 +50,51 @@ export async function openDraft(
   const key = keyFor(owner, id, true);
   const local = await get<LocalItem>(key);
   // A fresh library listing already checked this exact cloud revision.
-  // Direct URLs and stale or mismatched copies still fetch the cloud body.
+  // Direct URLs and stale listings still need a server check.
   if (
     local &&
     (local.pending || !local.revision || local.revision === checkedRevision)
   )
     return local;
   try {
-    const { item, revision } = await requestLibrary({
+    const pull = {
       action: "pull",
       owner,
       id,
       draft: true,
       withRevision: true,
+    };
+    const revision = local?.revision ?? 0;
+    const ifRevision =
+      local?.project && Number.isSafeInteger(revision) && revision > 0
+        ? revision
+        : undefined;
+    let result = await requestLibrary({ ...pull, ifRevision });
+    if (result.unchanged === true) {
+      // Another tab may have edited or deleted the draft during the pull.
+      if (ifRevision && result.revision === ifRevision)
+        return await get<LocalItem>(key);
+      result = await requestLibrary(pull);
+    }
+    if (!result.item?.project) throw Error("Invalid draft response.");
+    const draft: LocalItem = { ...result.item, revision: result.revision };
+    await update<LocalItem>(key, (latest) => {
+      // Abort the write if the device copy changed while downloading.
+      if (
+        latest?.pending ||
+        (!local && latest) ||
+        latest?.revision !== local?.revision
+      )
+        throw Error("Device draft changed.");
+      return draft;
     });
-    const draft = { ...item, revision };
-    await set(key, draft);
-    return draft as LocalItem;
+    return draft;
   } catch (e) {
+    const latest = await get<LocalItem>(key).catch(() => local);
+    if (latest?.pending) return latest;
     if (e instanceof LibraryError && e.status === 404) return undefined;
-    if (!local) throw e;
-    return local;
+    if (!latest && !local) throw e;
+    return latest;
   }
 }
 
