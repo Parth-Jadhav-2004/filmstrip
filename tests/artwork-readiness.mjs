@@ -15,14 +15,14 @@ const bundle = buildSync({
       import { compose, defaults } from "./app/profile";
       const root = createRoot(document.querySelector("main"));
       const stageRef = { current: null };
-      window.render = ({template, film, grid, member}) => {
+      window.render = ({template, film, grid, member, style}) => {
         window.note = null;
         const films = grid
           ? demo.posters.slice(0, 4).map(poster => ({...demo, poster}))
           : [{...demo, ...film}];
         const project = member
           ? compose({...defaults("studio"), ...member}, films[0], template)
-          : {...start, grid, films, style: {...start.style, template}};
+          : {...start, grid, films, style: {...start.style, template, ...style}};
         if (grid) Object.assign(project, {grid, films});
         root.render(<Poster project={project} stageRef={stageRef}
           change={() => {}} onState={note => window.note = note} />);
@@ -138,6 +138,62 @@ try {
   assert.equal(
     await username({ template: "Cinema", film: { user: "@custom" } }),
     "@custom",
+  );
+  async function layout(template, size, overrides = {}) {
+    const film = {
+      user: "@moviebuff",
+      date: "2026-09-29",
+      liked: true,
+      rewatch: true,
+      review: "Gorgeous movie.",
+    };
+    await page.evaluate((props) => window.render(props), {
+      template,
+      film,
+      style: { size, ...overrides },
+    });
+    await ready();
+    return page.evaluate(() => {
+      const stage = window.Konva.stages[0];
+      const bounds = (id) =>
+        stage.findOne(id)?.getClientRect({
+          skipShadow: true,
+          skipStroke: true,
+        });
+      return {
+        width: stage.width(),
+        height: stage.height(),
+        poster: bounds("#poster"),
+        title: bounds("#title"),
+        username: bounds("#credit"),
+      };
+    });
+  }
+  const { poster: frame, title } = await layout("Polaroid", "Story");
+  assert(frame.y + frame.height + 15 <= title.y, "Polaroid frame crowds title");
+  const ticket = await layout("Ticket", "Story");
+  assert(
+    ticket.username.x > ticket.width * 0.433,
+    "Username crosses ticket divider",
+  );
+  for (const size of ["Portrait", "Wide", "Square"]) {
+    const { username, height } = await layout("Festival", size);
+    assert(
+      username.y + username.height < height - 39,
+      size + " username overlaps border",
+    );
+  }
+  const parts = { credit: { x: 12, y: -6 } };
+  const moved = await layout("Ticket", "Story", { parts });
+  assert.equal(moved.username.x, ticket.username.x + 12);
+  const saved = await layout("Ticket", "Story", {
+    parts,
+    layoutVersion: undefined,
+  });
+  assert.equal(
+    saved.username.x,
+    12,
+    "Saved designs retain their original offsets",
   );
   console.log(
     "Artwork readiness, layout switches, fallback, logos and grid passed",

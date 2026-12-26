@@ -224,10 +224,10 @@
   border-color: #977238;
   background: #231c12;
 }
-.profilePanel .connection {
+:is(.profilePanel, .setup) .connection {
   overflow-wrap: anywhere;
 }
-.profilePanel .miniFilms > * {
+:is(.profilePanel, .setup) .miniFilms > * {
   min-width: 0;
   max-width: 80px;
   border-radius: 5px;

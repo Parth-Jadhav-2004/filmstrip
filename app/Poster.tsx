@@ -475,6 +475,14 @@ export default function Poster({
         : (s.auto ? smart.top : editor || s.template === "Marquee")
           ? h * (s.size === "Story" ? 0.23 : 0.18)
           : h - blockH - (s.size === "Story" ? 440 : h * 0.121);
+  // The centered Polaroid needs room for its 48px lower border and a gap
+  // above the title. Older designs retain their original layer anchors.
+  const posterTop = h * (story ? 0.15 : 0.05);
+  const polaroidStory =
+    story && s.template === "Polaroid" && s.layoutVersion === 2;
+  const posterLimit = polaroidStory
+    ? mainY - posterTop - 2 * (48 + 20)
+    : mainY - h * 0.18;
   const ph =
       (premiere
         ? wide
@@ -482,10 +490,7 @@ export default function Poster({
           : Math.min(h * (story ? 0.36 : 0.4), mainY - h * 0.1)
         : Math.max(
             90,
-            Math.min(
-              split ? h * 0.66 : mainY - h * 0.18,
-              w * (split ? 0.51 : 0.72),
-            ),
+            Math.min(split ? h * 0.66 : posterLimit, w * (split ? 0.51 : 0.72)),
           )) * s.posterScale,
     pw = (ph * 2) / 3;
   const posterX =
@@ -502,8 +507,19 @@ export default function Poster({
         ? h * 0.5 - ph / 2
         : premiere
           ? mainY - ph - (story ? 42 : 30)
-          : (mainY + h * (s.size === "Story" ? 0.15 : 0.05) - ph) / 2;
+          : (mainY + posterTop - ph) / 2;
   const footer = p.grid ? p.credit : m.user;
+  // Keep the username clear of the ticket perforation and festival border.
+  const ticketFooter =
+    !p.grid && ticket && story && !!footer && s.layoutVersion === 2;
+  const footerWidth = ticketFooter ? tw : w;
+  let footerY = story ? h * 0.811 : h * 0.946;
+  if (premiere) footerY = creditY;
+  else if (!p.grid && !story) {
+    if (s.template === "Panorama") footerY = h * 0.9;
+    if (s.template === "Festival" && footer && s.layoutVersion === 2)
+      footerY = h - 102;
+  }
   const mark = images[letterboxdMark];
   const markH = premiere && footer ? 16 : 28;
   const markWidth = mark ? (markH * mark.width) / mark.height : 0;
@@ -511,8 +527,13 @@ export default function Poster({
     premiere && footer
       ? (p.usernameOnly ? "@" : "letterboxd.com/") + footer.replace(/^@/, "")
       : "";
-  const creditFont = face("credit", mono);
-  const creditSize = fit(credit, creditFont, 25, tw - markWidth - 8);
+  const username = credit || (footer ? "@" + footer.replace(/^@/, "") : "");
+  const creditFont = face("credit", premiere ? mono : sans);
+  const creditSize = premiere
+    ? fit(credit, creditFont, 25, tw - markWidth - 8)
+    : ticketFooter
+      ? fit(username, creditFont, 27, footerWidth)
+      : 27;
   measure.font = creditSize + 'px "' + creditFont + '"';
   const creditWidth = credit ? measure.measureText(credit).width + 8 : 0;
   const note = !loadedOk
@@ -1126,15 +1147,8 @@ export default function Poster({
           <Group
             {...layer(
               "credit",
-              w / 2,
-              premiere
-                ? creditY
-                : h *
-                    (s.size === "Story"
-                      ? 0.811
-                      : !p.grid && s.template === "Panorama"
-                        ? 0.9
-                        : 0.946),
+              ticketFooter ? w * 0.46 + tw / 2 : w / 2,
+              footerY,
             )}
           >
             {mark && (
@@ -1149,12 +1163,12 @@ export default function Poster({
             {footer && (
               <Text
                 {...type("credit", premiere ? mono : sans)}
-                text={credit || "@" + footer.replace(/^@/, "")}
-                x={-w / 2 + (premiere ? (markWidth + 8) / 2 : 0)}
+                text={username}
+                x={-footerWidth / 2 + (premiere ? (markWidth + 8) / 2 : 0)}
                 y={premiere ? -creditSize / 2 : 19}
-                width={w}
+                width={footerWidth}
                 align="center"
-                fontSize={premiere ? creditSize : 27}
+                fontSize={creditSize}
               />
             )}
           </Group>

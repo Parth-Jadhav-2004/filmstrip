@@ -1900,9 +1900,11 @@ export default function Studio({
                         </Text>
                       )}
                       {range("zoom", "Background zoom", 100, 260, 100)}
-                      {usesPoster(s.template) &&
-                        range("posterScale", "Poster size", 50, 140, 100)}
-                      {range("scale", "Title size", 55, 100, 100)}
+                      <div className="framingSizes">
+                        {usesPoster(s.template) &&
+                          range("posterScale", "Poster size", 50, 140, 100)}
+                        {range("scale", "Title size", 55, 100, 100)}
+                      </div>
                     </>
                   )}
                 </>
@@ -2103,7 +2105,10 @@ export default function Studio({
                         {!["logo", "poster", "rating"].includes(current) && (
                           <Select
                             label="Layer font"
-                            data={fonts}
+                            data={fonts.map((value) => ({
+                              value,
+                              label: value.replace(" Variable", ""),
+                            }))}
                             value={
                               placement.font ||
                               (["title", "heading"].includes(current)
@@ -2226,15 +2231,17 @@ export default function Studio({
               {!p.grid && shown("Review") && (
                 <>
                   {mobile && (
-                    <div className="metadataFields">
+                    <div className="metadataFields reviewFields">
                       <TextInput
                         label={fields.date}
                         type="date"
+                        name="date"
                         value={m.date}
                         onChange={(e) => film({ date: e.target.value }, true)}
                       />
                       <TextInput
                         label={fields.user}
+                        name="user"
                         value={m.user}
                         onChange={(e) => film({ user: e.target.value }, true)}
                       />
@@ -2430,15 +2437,21 @@ export default function Studio({
                       !HTMLCanvasElement.prototype.captureStream))
                 }
                 aria-pressed={format === k}
+                aria-label={
+                  k === "webm" && mobile ? "Motion (WebM)" : undefined
+                }
                 onClick={() => fileType(k)}
               >
-                {k === "webm"
-                  ? mobile
-                    ? "Motion (WebM)"
-                    : "Motion"
-                  : k === "png"
-                    ? "PNG"
-                    : "JPG"}
+                {k === "webm" ? (
+                  <span>
+                    Motion
+                    {mobile && <span className="motionFormat"> (WebM)</span>}
+                  </span>
+                ) : k === "png" ? (
+                  "PNG"
+                ) : (
+                  "JPG"
+                )}
               </Button>
             ))}
           </Box>

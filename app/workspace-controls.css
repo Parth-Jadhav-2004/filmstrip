@@ -482,6 +482,27 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px;
 }
+.metadataFields .field {
+  justify-content: flex-end;
+}
+.effectControls,
+.framingSizes {
+  align-items: end;
+}
+.framingSizes {
+  display: grid;
+  gap: 14px;
+}
+/* Keep the native date picker inside its column, including on iOS. */
+.metadataFields input[type="date"] {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+}
+.metadataFields input::-webkit-date-and-time-value {
+  text-align: left;
+}
 .layerAppearance:empty {
   display: none;
 }
@@ -608,10 +629,20 @@
     row-gap: 1px;
   }
   .studio .panel[data-tool="Text"] textarea {
-    min-height: 80px;
+    min-height: 64px;
+    flex: 1 0 64px;
+    field-sizing: fixed;
+    resize: vertical;
+  }
+  .studio .panel .reviewFields + .field {
+    flex: 1 0 auto;
+    gap: 4px;
   }
   .studio .panel .metadataFields {
     gap: 7px 10px;
+  }
+  .studio .panel .framingSizes:has(> :nth-child(2)) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .studio .panel .metadataFields .field:has([name="subheading"]) {
     grid-column: auto;
@@ -620,9 +651,13 @@
     padding-bottom: 6px;
     gap: 6px;
   }
-  .studio aside .panel[data-tool="Text"]:has(.checks) {
+  .studio aside .panel[data-tool="Text"]:has(.checks, .reviewFields) {
     gap: 4px;
     padding-bottom: 4px;
+  }
+  .studio .panel .reviewFields {
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 194px), 1fr));
+    row-gap: 6px;
   }
   .studio .panel[data-tool="Layout"] .hint {
     font-size: 13px;
@@ -661,6 +696,52 @@
   }
   .studio .panel .effectControls {
     padding-top: 6px;
+    row-gap: 8px;
+  }
+  .studio .panel:is([data-tool="Style"], [data-tool="Layers"]) {
+    container-type: inline-size;
+  }
+}
+@media (max-width: 359px) {
+  .motionFormat {
+    display: none;
+  }
+}
+@media (min-width: 600px) and (max-width: 860px) and (orientation: portrait) {
+  html:not([data-keyboard])
+    .studio[data-collapsed="false"]:has(.panel .gallery.poster) {
+    --tray: min(50%, 432px);
+  }
+  .studio .panel .gallery.poster {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+@container (max-width: 355px) {
+  .studio .panel .layerAppearance {
+    grid-template-columns: minmax(146px, 1.35fr) minmax(0, 1fr);
+    gap: 10px;
+  }
+}
+@container (max-width: 310px) {
+  .studio .panel .presetActions {
+    gap: 4px;
+  }
+  .studio .panel .presetActions button,
+  .studio .panel[data-tool="Layers"] > .row > .subtle {
+    padding-inline: 6px;
+    gap: 4px;
+  }
+  .studio .panel[data-tool="Layers"] [data-slot="select-trigger"] {
+    padding-inline: 7px;
+    gap: 4px;
+  }
+  .studio .panel .fontChoices button {
+    font-size: 14px !important;
+  }
+}
+@container (max-width: 285px) {
+  .studio .panel .fontChoices button:nth-child(n + 3) {
+    font-size: 13px !important;
   }
 }
 @media (max-height: 660px) and (orientation: portrait) {
@@ -688,13 +769,14 @@
     padding: 1px;
     border-block: 0;
   }
-  .studio aside .panel[data-tool]:not([data-tool="Film"]) {
+  .studio aside .panel[data-tool]:not([data-tool="Film"], :has(.reviewFields)) {
     gap: 5px;
     padding-bottom: 4px;
   }
   html:not([data-keyboard])
     .studio[data-collapsed="false"]:has(
       .panel[data-tool="Text"],
+      .panel .effectControls > :nth-child(6),
       .panel .slots
     ) {
     --tray: min(336px, 59%);
@@ -706,9 +788,6 @@
     flex-basis: 70px;
     gap: 5px;
     font-size: 12px;
-  }
-  .studio .panel .fontChoices button {
-    font-size: 14px !important;
   }
 }
 @media (max-width: 860px) and (orientation: portrait) and (min-height: 661px) {

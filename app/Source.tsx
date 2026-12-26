@@ -284,9 +284,7 @@ export function Source({
                 ref={input}
                 value={q}
                 placeholder={
-                  diary
-                    ? "Username, review URL or boxd.it link"
-                    : "Search films and TV…"
+                  diary ? "Username or link" : "Search films and TV…"
                 }
                 onChange={(e) => {
                   const next = e.target.value;

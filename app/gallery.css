@@ -6,6 +6,15 @@
 .canvasActions {
   display: none;
 }
+.home .projectShelf .work .tile > svg {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 4 / 5;
+  padding-inline: 40%;
+  background: var(--panel);
+  color: var(--muted);
+  border-radius: 5px;
+}
 @media (max-width: 860px),
   (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   :root {
@@ -290,6 +299,10 @@
   .home[data-screen="dashboard"] .projectShelf .tile > img {
     width: 49px;
   }
+  .home[data-screen="dashboard"] .projectShelf .tile > svg {
+    padding-inline: 24%;
+    background: var(--btn);
+  }
   .home[data-screen="dashboard"]:where(:has(.projectShelf[data-copies="false"]))
     .deckStage {
     --print: min(54vw, 27svh, 290px);
@@ -315,8 +328,7 @@
     letter-spacing: -0.02em;
   }
   .home[data-screen="library"] .work {
-    align-self: start;
-    align-items: start;
+    align-items: stretch;
   }
   .home[data-screen="library"] .work + .work {
     border: none;
@@ -325,20 +337,21 @@
     display: flex;
     flex-direction: column;
     align-items: start;
+    justify-content: start;
     padding: 0;
     gap: 4px;
   }
-  .home[data-screen="library"] .work .tile > img,
+  .home[data-screen="library"] .work .tile > :is(img, svg),
   .home[data-screen="templates"] .tile img {
     width: 100%;
     aspect-ratio: 4/5;
     object-fit: cover;
     box-shadow: 0 3px 8px #1f253512;
     border-radius: 5px;
-    margin-bottom: 5px;
+    margin: 0 0 5px;
   }
-  .home[data-screen="library"] .work .tile > svg {
-    height: 96px;
+  .home[data-screen="library"] .work .projectDate {
+    margin-top: auto;
   }
   .home[data-screen="library"] .projectShelf .resume {
     display: flex;
@@ -1332,14 +1345,17 @@
     margin: 6px auto 0;
     width: fit-content;
   }
+  .deviceNotice > span {
+    flex-basis: 100%;
+  }
+}
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   .publicPage .mast .row {
     gap: 4px;
   }
   .publicPage .mast .row a {
     margin: 0;
     padding-inline: 8px;
-  }
-  .deviceNotice > span {
-    flex-basis: 100%;
   }
 }

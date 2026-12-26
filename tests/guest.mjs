@@ -27,6 +27,27 @@ const title = page.getByRole("textbox", { name: "Title", exact: true });
 const saved = () => page.locator(".saved[title='Saved locally']").waitFor();
 const visit = (path) =>
   page.goto(base + path, { waitUntil: "domcontentloaded" });
+async function checkReviewFields(stacked) {
+  const [date, user] = await Promise.all(
+    ["Watched date", "Letterboxd username"].map((label) =>
+      page.getByLabel(label, { exact: true }).boundingBox(),
+    ),
+  );
+  assert(date && user, "Both diary fields must be visible");
+  if (stacked) {
+    assert(
+      user.y >= date.y + date.height + 8,
+      "Leave space for the username label",
+    );
+    assert.equal(user.x, date.x);
+    assert.equal(user.width, date.width);
+  } else {
+    assert(
+      user.x >= date.x + date.width + 8,
+      "Keep a gap between diary fields",
+    );
+  }
+}
 async function checkArtworkGrid() {
   const gallery = page.locator("aside .gallery");
   await gallery.waitFor();
@@ -115,6 +136,7 @@ try {
   await page.locator("canvas").first().waitFor();
   await checkArtworkGrid();
   await click("Text");
+  await checkReviewFields(false);
   await title.fill("Local edit");
   await saved();
   await click("Export");
@@ -142,6 +164,16 @@ try {
     .fill("https://letterboxd.com/guest_test/");
   await click("Import");
   await dialog.getByText("Test film", { exact: true }).waitFor();
+  await page.setViewportSize({ width: 568, height: 320 });
+  const results = dialog.locator(".results");
+  const last = results.getByRole("button").last();
+  await last.scrollIntoViewIfNeeded();
+  assert(
+    (await results.boundingBox()).height >= (await last.boundingBox()).height,
+    "Landscape diary should have room for a full result",
+  );
+  await last.click({ trial: true });
+  await page.setViewportSize({ width: 1366, height: 840 });
   await click("Use latest four");
   await page.locator("canvas").first().waitFor();
   await click("Export");
@@ -223,6 +255,8 @@ try {
       assert.equal(await sections.count(), 3);
       for (const section of await sections.all()) {
         await section.click();
+        if (tool === "Text" && (await section.innerText()) === "Review")
+          await checkReviewFields(true);
         assert(
           await panel.evaluate(
             (el) =>
@@ -260,6 +294,11 @@ try {
   await page.getByRole("slider", { name: "Darkness" }).waitFor();
   await click("Text");
   await click("Review");
+  await page.getByLabel("Watched date", { exact: true }).fill("2026-09-29");
+  await page
+    .getByLabel("Letterboxd username", { exact: true })
+    .fill("@moviebuff");
+  await checkReviewFields(true);
   await page
     .getByRole("textbox", { name: "Review", exact: true })
     .fill("Test review");

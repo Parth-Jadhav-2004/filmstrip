@@ -53,7 +53,7 @@
     left: 10px;
     width: 72px;
     height: max-content;
-    max-height: calc(100% - 92px);
+    max-height: calc(100% - 80px);
     margin-block: auto;
     gap: 5px;
     scrollbar-width: none;
@@ -67,6 +67,7 @@
 @media (width < 1050px) {
   .studio aside nav {
     --dock-height: var(--rail, 56px);
+    flex-shrink: 0;
     margin: 3px 8px;
     padding: 2px;
     height: calc(var(--dock-height) - 6px);
@@ -79,6 +80,26 @@
   .studio aside nav button svg {
     width: 18px;
     height: 18px;
+  }
+}
+/* Leave room for the save status below a wrapped title in the 56px header. */
+@media (max-width: 860px) and (orientation: portrait) and (max-height: 700px) {
+  .studio .topbar .subtitle {
+    font-size: clamp(12.5px, 3.5vw, 13.5px);
+    line-height: 1.16;
+  }
+}
+@media (max-width: 374px) and (orientation: portrait) {
+  .studio .topbar .icon[aria-label="Project options"] {
+    margin-left: 3px;
+  }
+  .studio .topbar .primary {
+    margin-left: 4px;
+  }
+}
+@media (max-width: 374px) and (orientation: landscape) {
+  .studio[data-collapsed="false"] .tools .safe span {
+    display: none;
   }
 }
 @media (max-width: 860px),

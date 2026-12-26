@@ -438,7 +438,7 @@ export default function Monthly({
           <RefreshCw />
         </Button>
       </Box>
-      <Box className="row">
+      <Box className="row storyUsername">
         <Text component="small">
           @{log.user} · {films.length}{" "}
           {films.length === 1 ? "watch" : "watches"}

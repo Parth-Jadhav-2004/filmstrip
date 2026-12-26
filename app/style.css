@@ -609,6 +609,14 @@ button.search,
   overflow: auto;
   min-height: 0;
 }
+@media (max-height: 480px) {
+  /* Scroll the whole dialog when its controls would squeeze the list shut. */
+  .dialog-body .results:not(:empty) {
+    flex: none;
+    overflow: visible;
+  }
+}
+.storyUsername,
 .diarySource {
   flex-wrap: wrap;
   overflow-wrap: anywhere;

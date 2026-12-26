@@ -120,6 +120,8 @@ export type Placement = {
   locked?: boolean;
 };
 export type Style = {
+  // Layer offsets are relative to the original template's anchors.
+  layoutVersion?: 2;
   parts?: Partial<Record<Part, Placement>>;
   snap?: boolean;
   auto?: boolean;
@@ -150,6 +152,7 @@ export type Style = {
   show: typeof visibility;
 };
 export const positions = {
+  layoutVersion: 2 as const,
   parts: undefined,
   x: 0,
   y: 0,
