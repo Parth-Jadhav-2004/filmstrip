@@ -122,6 +122,8 @@ export function Library({
     [batch, start] = useState<Saved[]>([]);
   const [pending, confirm] = useState("");
   const [manage, setManage] = useState(false);
+  const showCopies = !stage || !saveOnly || manage;
+  const visibleOwner = useRef<string | null>(null);
   const [created, setCreated] = useState(false);
   const [editing, edit] = useState(""),
     [newName, rename] = useState("");
@@ -142,8 +144,14 @@ export function Library({
     }
   }
   useEffect(() => {
+    // The mobile save dialog doesn't display copies or need their artwork.
+    if (!showCopies) return;
+    visibleOwner.current = owner;
     reload().catch(() => say("Local storage unavailable"));
-  }, []);
+    return () => {
+      visibleOwner.current = null;
+    };
+  }, [showCopies, owner]);
   async function refresh() {
     const info: Account = await requestLibrary();
 
@@ -151,7 +159,8 @@ export function Library({
   }
   async function saveCopy(item: Saved) {
     await saveLocal(owner, item.id, false, item);
-    await reload();
+    // The viewport may have changed while IndexedDB was writing.
+    if (visibleOwner.current === owner) await reload();
     say("Saved locally");
     try {
       await syncItem(owner, item.id, false);
@@ -188,7 +197,7 @@ export function Library({
       </Button>
     );
   }
-  if (stage && saveOnly && !manage) {
+  if (!showCopies) {
     return (
       <Modal title={created ? "Copy saved" : "Save a copy"} close={close}>
         {created ? (
