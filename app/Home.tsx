@@ -20,11 +20,15 @@ import {
 import { requestLibrary } from "./libraryClient";
 import { Bar, launch, useConfirmation, useTask } from "./kit";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
 import {
   ArrowUpRight,
   ArrowLeft,
   BookOpen,
+  ChevronFirst,
+  ChevronLast,
+  ChevronLeft,
   ChevronRight,
   Pencil,
   Search,
@@ -60,6 +64,14 @@ const Library = clientScreen(
 );
 type Item = LocalItem & { id: string };
 type Tile = Omit<Item, "project"> & { project?: Project };
+const libraryPageSize = 24;
+function projectName({ name, project }: Tile) {
+  return (
+    name ||
+    (project?.grid ? project.heading : project?.films[0].title) ||
+    "Untitled"
+  );
+}
 function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
   const tiles = new Map<string, Tile>(
     cloud.map((row) => [row.id, { ...row, revision: row.modified }]),
@@ -76,21 +88,121 @@ function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
 }
 function ProjectShelves({
   projects,
+  library,
   items,
   saved,
   shelf,
 }: {
   projects?: InitialProjects;
+  library: boolean;
   items: Tile[];
   saved: Tile[];
-  shelf: (rows: Tile[], copies?: boolean) => ReactNode;
+  shelf: (rows: Tile[], copies: boolean, query: string) => ReactNode;
 }) {
   const cloud = projects && use(projects);
+  const [search, setSearch] = useState("");
+  const query = library ? search.trim().toLowerCase() : "";
   return (
     <>
-      {shelf(cloud?.drafts ?? items)}
-      {shelf(cloud?.projects ?? saved, true)}
+      {library &&
+        (search || Math.max(items.length, saved.length) > libraryPageSize) && (
+          <Input
+            type="search"
+            aria-label="Search library by name"
+            placeholder="Search library by name"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )}
+      {shelf(cloud?.drafts ?? items, false, query)}
+      {shelf(cloud?.projects ?? saved, true, query)}
     </>
+  );
+}
+function ProjectShelf({
+  records,
+  query,
+  busy,
+  library,
+  copies,
+  action,
+  renderTile,
+}: {
+  records: Tile[];
+  query: string;
+  busy: boolean;
+  library: boolean;
+  copies: boolean;
+  action: ReactNode;
+  renderTile: (item: Tile, index: number) => ReactNode;
+}) {
+  const [requested, showPage] = useState({ query, page: 1 });
+  const matches = query
+    ? records.filter((item) => projectName(item).toLowerCase().includes(query))
+    : records;
+  const size = library ? libraryPageSize : 6;
+  const pages = Math.max(1, Math.ceil(matches.length / size));
+  const page =
+    library && requested.query === query ? Math.min(requested.page, pages) : 1;
+  // A refresh can briefly show only device records before the cloud list arrives.
+  useEffect(() => {
+    if (requested.page !== page && (!busy || requested.query !== query))
+      showPage({ query, page });
+  }, [busy, page, query, requested]);
+  if (!records.length) return null;
+  const start = (page - 1) * size;
+  const label = copies ? "saved copies" : "drafts";
+  function pageButton(name: string, target: number, icon: ReactNode) {
+    const disabled = target === page || target < 1 || target > pages;
+    const description = name + " page of " + label;
+    return (
+      <Button
+        variant="ghost"
+        size="icon"
+        aria-label={description}
+        title={description}
+        aria-disabled={disabled}
+        tabIndex={disabled ? -1 : 0}
+        onClick={() => {
+          if (!disabled) showPage({ query, page: target });
+        }}
+      >
+        {icon}
+      </Button>
+    );
+  }
+  return (
+    <section className="shelf projectShelf" data-copies={copies}>
+      <div className="row">
+        <h2>{copies ? "Saved copies" : "Continue editing"}</h2>
+        {action}
+        {library && pages > 1 && (
+          <nav
+            className="shelfPages"
+            aria-label={copies ? "Saved copies" : "Drafts"}
+          >
+            {pageButton("First", 1, <ChevronFirst />)}
+            {pageButton("Previous", page - 1, <ChevronLeft />)}
+            <span aria-live="polite" aria-atomic="true">
+              Page {page} of {pages}
+            </span>
+            {pageButton("Next", page + 1, <ChevronRight />)}
+            {pageButton("Last", pages, <ChevronLast />)}
+          </nav>
+        )}
+      </div>
+      {library && (query || records.length > libraryPageSize) && (
+        <div role="status" className="shelfResults">
+          {query &&
+            (matches.length
+              ? `${matches.length} of ${records.length} ${label}`
+              : `No matching ${label}`)}
+        </div>
+      )}
+      <div className="tiles">
+        {matches.slice(start, start + size).map(renderTile)}
+      </div>
+    </section>
   );
 }
 function Templates({
@@ -269,6 +381,24 @@ export default function Home({
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
+  const content = useRef<HTMLElement>(null);
+  const deletedIndex = useRef<number | null>(null);
+  useEffect(() => {
+    const index = deletedIndex.current;
+    if (deleting || index === null) return;
+    deletedIndex.current = null;
+    // The dialog's original trigger is gone. Respect focus moved during sync.
+    if (
+      !library ||
+      document.activeElement !== document.body ||
+      !content.current
+    )
+      return;
+    const tiles = content.current.querySelectorAll<HTMLButtonElement>(
+      '[data-copies="false"] .tile',
+    );
+    (tiles[Math.min(index, tiles.length - 1)] ?? content.current).focus();
+  }, [deleting, library]);
   // Start the linked feed during HTML parsing. The normal same-origin
   // fetch consumes this response without persisting personal reviews.
   if (dash && m.handle && typeof window === "undefined")
@@ -469,134 +599,140 @@ export default function Home({
       ))}
     </section>
   );
-  function shelf(records: Tile[], copies = false) {
-    if (!records.length) return null;
+  function shelf(records: Tile[], copies: boolean, query: string) {
     return (
-      <section className="shelf projectShelf" data-copies={copies}>
-        <div className="row">
-          <h2>{copies ? "Saved copies" : "Continue editing"}</h2>
-          {copies && library && (
-            <Button
-              className="manageCopies"
-              variant="ghost"
-              onClick={() => toggle(true)}
-            >
-              Manage copies
-            </Button>
-          )}
-          {dash && (
+      <ProjectShelf
+        query={query}
+        busy={busy}
+        records={records}
+        copies={copies}
+        library={library}
+        action={
+          dash ? (
             <SectionLink href="/library">
               View library <ArrowRight />
             </SectionLink>
-          )}
-        </div>
-        <div className="tiles">
-          {records.slice(0, library ? undefined : 6).map((item) => {
-            const { project: p, id } = item;
-            const name =
-              item.name ||
-              (p?.grid ? p.heading : p?.films[0].title) ||
-              "Untitled";
-            const src =
-              item.thumb ||
-              (p && thumbnail(p.films[0].still || p.films[0].poster));
-            return (
-              <div className="work" key={id}>
-                <Button
-                  variant="ghost"
-                  className="tile"
-                  size="bare"
-                  onPointerEnter={warmEditor}
-                  onFocus={warmEditor}
-                  onClick={() =>
-                    copies
-                      ? run(async () => {
-                          const project =
-                            p ??
-                            (
-                              await requestLibrary({
-                                action: "pull",
-                                owner: m.owner,
-                                id,
-                              })
-                            ).project;
-                          await launch(m, project);
-                        })
-                      : openDraft(
-                          id,
-                          Date.now() - lastRefresh.current < 30_000
-                            ? checked.current.get(id)
-                            : undefined,
-                        )
-                  }
-                >
-                  {src ? (
-                    <img alt="" src={src} />
-                  ) : (
-                    <FolderOpen aria-label="Cloud project" />
-                  )}
-                  <span>{name}</span>
-                  <small className="projectDate" suppressHydrationWarning>
-                    {copies ? "Saved" : "Draft"} ·{" "}
-                    {new Date(item.modified).toLocaleDateString("en-GB", {
-                      day: "numeric",
-                      month: "short",
-                      year: "numeric",
-                    })}
-                  </small>
-                  <span className="resume">
-                    <Pencil /> Edit
-                  </span>
-                </Button>
-                {library && !copies && (
-                  <Button
-                    size="icon"
-                    variant="secondary"
-                    aria-label={"Delete draft " + name}
-                    disabled={busy}
-                    onClick={async () => {
-                      if (
-                        await confirm(
-                          "Delete this draft?",
-                          name +
-                            (item.revision
-                              ? " will be removed from your account and this device."
-                              : " will be removed from this device."),
-                          "Delete draft",
-                        )
-                      ) {
-                        setDeleting(true);
-                        await run(async () => {
-                          if (item.revision)
+          ) : (
+            copies && (
+              <Button
+                className="manageCopies"
+                variant="ghost"
+                onClick={() => toggle(true)}
+              >
+                Manage copies
+              </Button>
+            )
+          )
+        }
+        renderTile={(item, index) => {
+          const { project: p, id } = item;
+          const name = projectName(item);
+          const src =
+            item.thumb ||
+            (p && thumbnail(p.films[0].still || p.films[0].poster));
+          return (
+            <div className="work" key={id}>
+              <Button
+                variant="ghost"
+                className="tile"
+                size="bare"
+                onPointerEnter={warmEditor}
+                onFocus={warmEditor}
+                onClick={() =>
+                  copies
+                    ? run(async () => {
+                        const project =
+                          p ??
+                          (
                             await requestLibrary({
-                              action: "remove",
+                              action: "pull",
                               owner: m.owner,
-                              draft: true,
                               id,
-                              modified: item.revision,
-                            });
-                          await del(draftKey(m.owner) + ":" + id);
-                          await refresh();
-                        });
-                        setDeleting(false);
-                      }
-                    }}
-                  >
-                    <Trash2 />
-                    <span className="deleteLabel">Delete</span>
-                  </Button>
+                            })
+                          ).project;
+                        await launch(m, project);
+                      })
+                    : openDraft(
+                        id,
+                        Date.now() - lastRefresh.current < 30_000
+                          ? checked.current.get(id)
+                          : undefined,
+                      )
+                }
+              >
+                {src ? (
+                  <img alt="" src={src} />
+                ) : (
+                  <FolderOpen aria-label="Cloud project" />
                 )}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+                <span>{name}</span>
+                <small className="projectDate" suppressHydrationWarning>
+                  {copies ? "Saved" : "Draft"} ·{" "}
+                  {new Date(item.modified).toLocaleDateString("en-GB", {
+                    day: "numeric",
+                    month: "short",
+                    year: "numeric",
+                  })}
+                </small>
+                <span className="resume">
+                  <Pencil /> Edit
+                </span>
+              </Button>
+              {library && !copies && (
+                <Button
+                  size="icon"
+                  variant="secondary"
+                  aria-label={"Delete draft " + name}
+                  disabled={busy}
+                  onClick={async () => {
+                    if (
+                      await confirm(
+                        "Delete this draft?",
+                        name +
+                          (item.revision
+                            ? " will be removed from your account and this device."
+                            : " will be removed from this device."),
+                        "Delete draft",
+                      )
+                    ) {
+                      setDeleting(true);
+                      await run(async () => {
+                        if (item.revision)
+                          await requestLibrary({
+                            action: "remove",
+                            owner: m.owner,
+                            draft: true,
+                            id,
+                            modified: item.revision,
+                          });
+                        await del(draftKey(m.owner) + ":" + id);
+                        deletedIndex.current = index;
+                        await refresh();
+                      });
+                      setDeleting(false);
+                    }
+                  }}
+                >
+                  <Trash2 />
+                  <span className="deleteLabel">Delete</span>
+                </Button>
+              )}
+            </div>
+          );
+        }}
+      />
     );
   }
   return (
     <div className="frame privatePage">
       <Bar m={m} path={path} />
-      <main className="home" data-screen={path} data-collection={collection}>
+      <main
+        ref={content}
+        tabIndex={library ? -1 : undefined}
+        className="home"
+        data-screen={path}
+        data-collection={collection}
+      >
         <div className="homeTitle">
           <div>
             {dash && <p>Welcome, {m.display}</p>}
@@ -773,6 +909,8 @@ export default function Home({
         {(dash || library) && (
           <Suspense fallback={null}>
             <ProjectShelves
+              key={path}
+              library={library}
               projects={dash && loading ? initialProjects : undefined}
               items={items}
               saved={saved}
