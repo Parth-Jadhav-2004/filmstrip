@@ -577,7 +577,8 @@ export default function Poster({
     let resolution: MediaQueryList;
     const fitScene = () => {
       const dpr = window.devicePixelRatio;
-      const ratio = canvasScale * dpr;
+      // A large desktop at 200% zoom must not exceed the original DPR budget.
+      const ratio = Math.min(canvasScale, 1) * dpr;
       for (const layer of stage.getLayers()) {
         const canvas = layer.getCanvas();
         if (canvas.getPixelRatio() === ratio) continue;
