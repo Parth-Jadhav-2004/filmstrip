@@ -57,6 +57,40 @@ try {
       .click();
     await ready();
   }
+  // Both dialogs should show the artwork layer at export resolution, without
+  // serializing it or including the editor's guides and selection handles.
+  await page.evaluate(() => {
+    const original = HTMLCanvasElement.prototype.toDataURL;
+    window.snapshotEncodes = 0;
+    HTMLCanvasElement.prototype.toDataURL = function (...args) {
+      window.snapshotEncodes++;
+      return original.apply(this, args);
+    };
+  });
+  async function checkSnapshot(action, w, h) {
+    const before = await page.evaluate(() => window.snapshotEncodes);
+    await click(action);
+    const preview = page.getByRole("dialog").getByRole("img", {
+      name: action === "Preview" ? "Full poster preview" : "Export preview",
+    });
+    await preview.waitFor();
+    assert.equal(await page.evaluate(() => window.snapshotEncodes), before);
+    const matches = await preview.evaluate(
+      (canvas, [w, h]) => {
+        if (canvas.width !== w || canvas.height !== h) return false;
+        const layer = window.Konva.stages[0].getLayers()[0];
+        const pixels = (c) =>
+          new Uint32Array(
+            c.getContext("2d").getImageData(0, 0, w, h).data.buffer,
+          );
+        const actual = pixels(canvas);
+        const expected = pixels(layer.toCanvas({ pixelRatio: 1 }));
+        return actual.every((pixel, i) => pixel === expected[i]);
+      },
+      [w, h],
+    );
+    assert(matches, action + " should match the original artwork pixels");
+  }
   for (const [name, w, h] of [
     ["Portrait", 1080, 1350],
     ["Story", 1080, 1920],
@@ -66,11 +100,9 @@ try {
     await page.getByRole("combobox", { name: "Canvas format" }).click();
     await page.getByRole("option", { name: new RegExp("^" + name) }).click();
     await ready();
-    await click("Export");
-    await page
-      .getByRole("dialog")
-      .locator("img")
-      .evaluate((el) => el.decode());
+    await checkSnapshot("Preview", w, h);
+    await click("Close");
+    await checkSnapshot("Export", w, h);
     const data = page.waitForEvent("download");
     await click("Download PNG");
     const file = await data;

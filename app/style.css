@@ -704,13 +704,14 @@ button.search,
   border-radius: 5px;
 }
 .exportPic {
+  max-width: 100%;
   max-height: 34dvh;
 }
 .dialog-content:has(.large) {
   flex-basis: fit-content;
   min-width: min(430px, 94vw);
 }
-.dialog-content:has(.large) img {
+.dialog-content .large {
   max-width: 100%;
   max-height: min(64dvh, calc(90dvh - 160px));
   min-width: 0;

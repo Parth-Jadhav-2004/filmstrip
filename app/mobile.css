@@ -599,7 +599,7 @@
     flex: 1;
     gap: 12px;
   }
-  .dialog-content .dialog-body > img.large {
+  .dialog-content .dialog-body > .large {
     max-height: calc(var(--screen) - 152px - env(safe-area-inset-bottom));
   }
   .dialog-content .dialog-body > .exportPic {
