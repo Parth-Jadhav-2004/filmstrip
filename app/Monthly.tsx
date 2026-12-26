@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { Modal, UploadButton } from "./controls";
 
-import { loadGallery } from "./diary";
+import { loadGallery, type PosterCache } from "./diary";
 import {
   adjacent,
   monthName,
@@ -116,6 +116,7 @@ export default function Monthly({
   const link = useRef<HTMLAnchorElement>(null),
     seq = useRef(0);
   const cache = useRef(new Map<string, Promise<Artwork>>());
+  const picker = useRef<PosterCache>(new Map());
   const months = useMemo(() => {
     const values = new Set([month, ...(log?.months || []), ...visited]);
     for (let i = 0; i < 24; i++) {
@@ -145,7 +146,7 @@ export default function Monthly({
     setOptions([]);
     if (!editing) return;
     let ignore = false;
-    loadGallery(editing, "posters")
+    loadGallery(editing, picker.current)
       .catch(() => editing)
       .then((f) => {
         if (!ignore)

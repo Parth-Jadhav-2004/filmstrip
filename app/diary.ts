@@ -5,21 +5,45 @@ export async function api(path: string, signal?: AbortSignal) {
   if (!r.ok) throw Error(result.error || "Unable to load films.");
   return result;
 }
-export async function loadGallery(f: Film, mode: "all" | "posters" = "all") {
+// Reuse only public gallery URLs. Merge each watch's artwork after lookup.
+export type PosterCache = Map<
+  string,
+  { expires: number; posters: Promise<string[]> }
+>;
+async function posterChoices(cache: PosterCache, path: string) {
+  const hit = cache.get(path);
+  if (hit && hit.expires > Date.now()) return hit.posters;
+  cache.delete(path);
+  if (cache.size >= 32) cache.delete(cache.keys().next().value!);
+  const posters = api(path + "&postersOnly=1").then((images) =>
+    images.posters.slice(0, 24),
+  );
+  cache.set(path, { expires: Date.now() + 120_000, posters });
+  let choices: string[] = [];
+  try {
+    choices = await posters;
+    return choices;
+  } finally {
+    if (!choices.length && cache.get(path)?.posters === posters)
+      cache.delete(path);
+  }
+}
+export async function loadGallery(f: Film, picker?: PosterCache) {
   const film = f.id ? f : await enrich(f, true);
   if (!/^\d+$/.test(film.id)) return film;
-  const images = await api(
-    `catalog?id=${film.id}&type=${film.type}&gallery=1` +
-      (mode === "posters" ? "&postersOnly=1" : ""),
-  );
+  const path = `catalog?id=${film.id}&type=${film.type}&gallery=1`;
   const merge = (a: string[] = [], b: string[] = []) => [
     ...new Set([...a, ...b]),
   ];
-  const posters = merge(film.posters, images.posters);
-  if (mode === "posters") return { ...film, posters };
+  if (picker)
+    return {
+      ...film,
+      posters: merge(film.posters, await posterChoices(picker, path)),
+    };
+  const images = await api(path);
   return {
     ...film,
-    posters,
+    posters: merge(film.posters, images.posters),
     stills: merge(film.stills, images.stills),
     logos: merge(film.logos, images.logos),
     languages: { ...film.languages, ...images.languages },
