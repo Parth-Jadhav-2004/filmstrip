@@ -76,6 +76,7 @@ export async function connect() {
       "CREATE TABLE IF NOT EXISTS studio_accounts(owner TEXT PRIMARY KEY,step INTEGER NOT NULL DEFAULT 0,settings TEXT NOT NULL DEFAULT '{}')",
       "INSERT OR IGNORE INTO studio_accounts(owner) SELECT name FROM users",
       "CREATE TABLE IF NOT EXISTS diary_profiles (owner TEXT PRIMARY KEY, handle TEXT NOT NULL)",
+      "CREATE INDEX IF NOT EXISTS diary_handle ON diary_profiles(lower(handle),owner)",
       "CREATE TABLE IF NOT EXISTS diary_entries (owner TEXT NOT NULL, handle TEXT NOT NULL, entry_key TEXT NOT NULL, watched TEXT NOT NULL, film TEXT NOT NULL, PRIMARY KEY(owner,handle,entry_key))",
       "CREATE INDEX IF NOT EXISTS diary_month ON diary_entries(owner,handle,watched)",
       "CREATE TABLE IF NOT EXISTS diary_sync (owner TEXT PRIMARY KEY, handle TEXT NOT NULL, completed INTEGER NOT NULL)",
