@@ -144,7 +144,23 @@ try {
     assert(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth + 1));
   }
   await choose("January 2025", "Spotlight · 10");
+  const original = await download("Download PNG");
+  const monthFormats = await page.evaluateHandle(() => {
+    const format = Date.prototype.toLocaleDateString;
+    let calls = 0;
+    Date.prototype.toLocaleDateString = function (locale, options) {
+      if (options?.month === "long" && options.year === "numeric") calls++;
+      return format.call(this, locale, options);
+    };
+    return () => {
+      Date.prototype.toLocaleDateString = format;
+      return calls;
+    };
+  });
+  await dialog.getByLabel("Credit").fill("New credit");
   const png = await download("Download PNG");
+  assert(!original.equals(png));
+  assert.equal(await monthFormats.evaluate((stop) => stop()), 0);
   assert.equal(png.readUInt32BE(16), 1080);
   assert.equal(png.readUInt32BE(20), 1920);
   assert.deepEqual(queries.at(-1), ["sample", "2025-01"]);

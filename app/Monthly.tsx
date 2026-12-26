@@ -77,7 +77,8 @@ export default function Monthly({
   const [colors, setColors] = useState(defaultColors);
   const [options, setOptions] = useState<string[]>([]);
   const [visited, visit] = useState<string[]>([]);
-  const month = log?.month || monthKey(),
+  const currentMonth = monthKey(),
+    month = log?.month || currentMonth,
     films = log?.films ?? empty;
   const loading = !!request;
   const [error, fail] = useState(""),
@@ -125,14 +126,18 @@ export default function Monthly({
     galleries: new Map(),
     matches: new WeakMap(),
   });
-  const months = useMemo(() => {
-    const values = new Set([month, ...(log?.months || []), ...visited]);
+  const monthOptions = useMemo(() => {
+    if (!log) return [];
+    const values = new Set([month, ...(log.months || []), ...visited]);
     for (let i = 0; i < 24; i++) {
-      values.add(adjacent(monthKey(), -i));
+      values.add(adjacent(currentMonth, -i));
       values.add(adjacent(month, -i));
     }
-    return [...values].sort().reverse();
-  }, [log, month, visited]);
+    return [...values]
+      .sort()
+      .reverse()
+      .map((value) => ({ value, label: monthName(value) }));
+  }, [currentMonth, log, month, visited]);
   const slides = useMemo(() => paginate(films, layout), [films, layout]);
   const editing = artIndex === null ? undefined : films[artIndex];
   const missing = images
@@ -248,6 +253,21 @@ export default function Monthly({
   function navigate(value: string) {
     if (log) fetchMonth({ user: log.user, month: value });
   }
+  const monthSelect = useMemo(
+    () => (
+      <Select
+        aria-label="Month"
+        disabled={saving || decoding}
+        value={month}
+        data={monthOptions}
+        onChange={(value) => {
+          if (log && value && value !== month)
+            fetchMonth({ user: log.user, month: value });
+        }}
+      />
+    ),
+    [log, month, monthOptions, saving, decoding],
+  );
   useEffect(
     () => () => {
       seq.current++;
@@ -391,22 +411,11 @@ export default function Monthly({
         >
           <ChevronLeft />
         </Button>
-        <Select
-          aria-label="Month"
-          disabled={saving || decoding}
-          value={month}
-          data={months.map((value) => ({
-            value,
-            label: monthName(value),
-          }))}
-          onChange={(v) => {
-            if (v && v !== month) navigate(v);
-          }}
-        />
+        {monthSelect}
         <Button
           className="icon"
           aria-label="Next month"
-          disabled={saving || decoding || month >= monthKey()}
+          disabled={saving || decoding || month >= currentMonth}
           onClick={() => navigate(adjacent(month, 1))}
         >
           <ChevronRight />
