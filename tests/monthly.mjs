@@ -107,8 +107,13 @@ try {
   const before = queries.length;
   const started = page.waitForRequest("**/api/monthly?*");
   await page.reload();
+  await page.getByRole("button", { name: "Film", exact: true }).waitFor();
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  assert.equal(queries.length, before, "Collapsed Film should not load a story");
   await click("Film");
   await started;
+  await click("Film");
+  await click("Film");
   await click("Monthly Story");
   await dialog.getByText("Loading diary…").waitFor();
   suggestion.resolve();

@@ -604,6 +604,7 @@ export default function Studio({
     out = resolution(size[0], size[1], video ? "0" : edge);
   const handle = member.handle;
   const [suggestion, recommend] = useState<MonthLog>();
+  const refreshStory = useRef<(() => void) | null>(null);
   const pendingStory = useRef<{
     user: string;
     promise: Promise<MonthLog>;
@@ -629,14 +630,22 @@ export default function Studio({
             pendingStory.current = null;
         });
     }
-    refresh();
-    window.addEventListener("focus", refresh);
+    refreshStory.current = refresh;
     return () => {
       controller.abort();
       pendingStory.current = null;
-      window.removeEventListener("focus", refresh);
+      refreshStory.current = null;
     };
   }, [handle]);
+  // Hiding the Film panel must not restart the five-minute timer or abort a shared request.
+  const showStory = ready && !missing && tab === "Film" && !collapsed;
+  useEffect(() => {
+    const refresh = refreshStory.current;
+    if (!showStory || !refresh) return;
+    refresh();
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [handle, showStory]);
   const recommended = suggestion?.user === handle ? suggestion : undefined;
   const inLibrary = modal === "projects";
 
