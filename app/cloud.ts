@@ -1,4 +1,4 @@
-import { get, getMany, keys, update } from "idb-keyval";
+import { createStore, get, promisifyRequest, update } from "idb-keyval";
 import { requestLibrary, LibraryError } from "./libraryClient";
 import type { Project } from "./model";
 import { draftKey, projectPrefix } from "./profile";
@@ -19,27 +19,39 @@ function keyFor(owner: string, id: string, draft: boolean) {
   return (draft ? draftKey(owner) + ":" : projectPrefix(owner)) + id;
 }
 
-// Don't deserialize other accounts' projects (including full uploaded artwork)
-// just to find the records for this view.
+// Use idb-keyval's default database and store for range queries.
+const deviceStore = createStore("keyval-store", "keyval");
+
+function prefixRange(prefix: string) {
+  // Advance the final separator (":" or "-") to include even IDs starting with \uffff.
+  const next = String.fromCharCode(prefix.charCodeAt(prefix.length - 1) + 1);
+  return IDBKeyRange.bound(prefix, prefix.slice(0, -1) + next, false, true);
+}
+
 export async function localEntries<T>(owner: string, includeDrafts = false) {
-  const copies = projectPrefix(owner);
-  const drafts = draftKey(owner) + ":";
-  const wanted = (await keys()).filter(
-    (k): k is string =>
-      typeof k === "string" &&
-      (k.startsWith(copies) ||
-        (includeDrafts &&
-          (k.startsWith(drafts) ||
-            k === "filmstrip-v1" ||
-            k.startsWith("filmstrip-project-")))),
-  );
-  if (!wanted.length) return [];
-  const values = await getMany<T>(wanted);
-  const result: [string, T][] = [];
-  values.forEach((v, i) => {
-    if (v) result.push([wanted[i], v]);
+  // Keep ranges in IndexedDB key order without scanning other accounts.
+  const ranges = [prefixRange(projectPrefix(owner))];
+  if (includeDrafts)
+    ranges.unshift(
+      prefixRange("filmstrip-project-"),
+      IDBKeyRange.only("filmstrip-v1"),
+      prefixRange(draftKey(owner) + ":"),
+    );
+  return deviceStore("readonly", async (store) => {
+    const reads = ranges.map((range) => ({
+      keys: store.getAllKeys(range),
+      values: store.getAll(range),
+    }));
+    await promisifyRequest(store.transaction);
+    const result: [string, T][] = [];
+    for (const read of reads) {
+      const keys = read.keys.result as string[];
+      read.values.result.forEach((value, i) => {
+        if (value) result.push([keys[i], value]);
+      });
+    }
+    return result;
   });
-  return result;
 }
 
 export async function openDraft(
