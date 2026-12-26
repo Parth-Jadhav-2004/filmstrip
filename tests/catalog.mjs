@@ -63,6 +63,28 @@ try {
   );
   assert(same.every((value) => value === "ok"));
   assert.equal(count, 1);
+  // A failed refresh leaves a cooldown. Return stale data only within 24 hours.
+  let cachedRow;
+  const inspect = createCatalog(async () => ({
+    async execute(statement) {
+      const result = await store.execute(statement);
+      cachedRow = result.rows[0];
+      return result;
+    },
+  }));
+  const now = Date.now();
+  await pg.query("UPDATE catalog_cache SET expires=$1,lease_until=$2", [
+    now - 23 * 3600000,
+    now + 60000,
+  ]);
+  assert.equal(await inspect("tmdb", "search", "same", lookup), "ok");
+  await pg.query("UPDATE catalog_cache SET expires=$1", [now - 24 * 3600000]);
+  await assert.rejects(
+    inspect("tmdb", "search", "same", lookup),
+    /Recent provider failure/,
+  );
+  assert.equal(cachedRow.payload, null);
+  assert.equal(count, 1);
   // Delay the first reservation after the DB has assigned the slot.
   // A late reservation must go back into the queue before dispatch.
   let reservations = 0;
@@ -125,8 +147,18 @@ try {
         status: 429,
         headers: { "retry-after": "20" },
       });
-    if (url.includes("/images"))
-      return Response.json({ posters: [{ file_path: "/other.jpg" }] });
+    if (url.includes("/images")) {
+      const group = (kind) =>
+        Array.from({ length: 240 }, (_, i) => ({
+          file_path: `/${kind}-${i}.jpg`,
+          iso_639_1: "en",
+        }));
+      return Response.json({
+        posters: group("poster"),
+        backdrops: group("still"),
+        logos: group("logo"),
+      });
+    }
     if (url.includes("/search/")) return Response.json({ results: [movie] });
     return Response.json(movie);
   };
@@ -142,9 +174,20 @@ try {
   await get("id=12");
   assert.equal(requests.length, 2);
   assert(!requests.some((url) => url.includes("/images")));
-  assert((await get("id=12&gallery=1")).posters[0].endsWith("/other.jpg"));
-  await get("id=12&gallery=1");
+  const picker = "id=12&gallery=1&postersOnly=1";
+  const compact = await get(picker);
+  const full = await get("id=12&gallery=1");
+  assert.equal(full.posters.length, 240);
+  assert.equal(full.stills.length, 240);
+  assert.equal(full.logos.length, 240);
+  assert.equal(full.languages[full.posters[0]], "en");
+  assert.deepEqual(compact, { posters: full.posters.slice(0, 24) });
+  assert.deepEqual(await get(picker), compact);
   assert.equal(requests.length, 3);
+  console.log({
+    galleryBytes: Buffer.byteLength(JSON.stringify(full)),
+    pickerBytes: Buffer.byteLength(JSON.stringify(compact)),
+  });
   let attempts = 0;
   await clients[0]("tmdb", "search", "retry", async () => {
     if (!attempts++) throw new ProviderError(429, "0");
@@ -171,7 +214,7 @@ try {
   assert.equal(totals.live, 4);
   assert.equal(totals["429"], 1);
   assert.equal(totals.fallback, 1);
-  assert.equal(totals.hit, 2);
+  assert.equal(totals.hit, 3);
   console.log(
     "Cache, gallery, cooldown, retry, stale results, fallback and telemetry passed",
   );

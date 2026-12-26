@@ -216,12 +216,14 @@ async function catalog(req: Request) {
         const path = tmdb + type + "/" + id;
         const key = type + ":" + id;
         if (gallery) {
-          // Keep the unfiltered multilingual gallery separate from credits.
+          // Both pickers share the full gallery. Limit only the monthly response.
+          const images = await cached("tmdb", "images", key, async () =>
+            artwork({ images: await read(path + "/images", true) }),
+          );
           return Response.json(
-            await cached("tmdb", "images", key, async () => {
-              const images = await read(path + "/images", true);
-              return artwork({ images });
-            }),
+            params.get("postersOnly") === "1"
+              ? { posters: images.posters.slice(0, 24) }
+              : images,
           );
         }
         return Response.json(

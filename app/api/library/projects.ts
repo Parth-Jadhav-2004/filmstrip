@@ -10,15 +10,21 @@ const shelf = (draft: 0 | 1) => `
   ) shelf`;
 const recentSql = `${shelf(0)} UNION ALL ${shelf(1)} ORDER BY modified DESC,id`;
 
-export async function listProjects(owner: string, recent = false) {
+export async function listProjects(
+  owner: string,
+  view: "all" | "recent" | "copies" = "all",
+) {
   const db = await database();
-  const sql = recent
-    ? recentSql
-    : "SELECT id,name,modified FROM projects WHERE owner=? ORDER BY modified DESC,id";
+  const sql =
+    view === "recent"
+      ? recentSql
+      : `SELECT id,name,modified FROM projects WHERE owner=?
+         ${view === "copies" ? "AND substr(id,1,6)<>'draft:'" : ""}
+         ORDER BY modified DESC,id`;
   const records = (
     await db.execute({
       sql,
-      args: recent ? [owner, owner] : [owner],
+      args: view === "recent" ? [owner, owner] : [owner],
     })
   ).rows.map((row) => ({
     id: String(row.id),
@@ -37,7 +43,7 @@ export async function listProjects(owner: string, recent = false) {
 // still recover via the normal library request after hydration.
 export async function recentProjects(owner: string) {
   try {
-    const { projects, drafts } = await listProjects(owner, true);
+    const { projects, drafts } = await listProjects(owner, "recent");
     return {
       projects: projects.slice(0, 6),
       drafts: drafts.slice(0, 6),

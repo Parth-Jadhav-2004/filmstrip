@@ -59,7 +59,9 @@ export async function saveDiary(
    ON CONFLICT(owner) DO UPDATE SET handle=excluded.handle,completed=excluded.completed`,
       args: [Date.now(), handle],
     });
-  if (statements.length) await db.batch(statements);
+  // A single upsert is already atomic. Keep chunks and sync markers together.
+  if (statements.length === 1) await db.execute(statements[0]);
+  else if (statements.length > 1) await db.batch(statements);
 }
 export async function readArchive(
   db: Database,
@@ -71,16 +73,22 @@ export async function readArchive(
   const args = [owner, user.toLowerCase()];
   const scope =
     "FROM diary_entries e JOIN diary_profiles p ON p.owner=e.owner AND lower(p.handle)=e.handle WHERE e.owner=? AND e.handle=?";
+  // A sync can complete even when the feed contains no dated films.
   const available = await db.execute({
-    sql:
-      "SELECT DISTINCT substr(e.watched,1,7) AS month " +
-      scope +
-      " ORDER BY month DESC",
-    args,
+    sql: `SELECT DISTINCT substr(e.watched,1,7) AS month, CAST(NULL AS BIGINT) AS completed ${scope}
+      UNION ALL SELECT NULL, completed FROM diary_sync WHERE owner=? AND handle=?
+      ORDER BY month DESC`,
+    args: [...args, ...args],
   });
-  const months = available.rows.map((row) => String(row.month));
+  const months: string[] = [];
+  let lastDaily = 0;
+  for (const row of available.rows) {
+    if (row.month === null) lastDaily = Number(row.completed);
+    else months.push(String(row.month));
+  }
   const month =
     requested || (months.includes(preferred) ? preferred : months[0]) || "";
+  if (!months.includes(month)) return { films: [], months, month, lastDaily };
   const records = await db.execute({
     sql:
       "SELECT e.film " +
@@ -88,15 +96,11 @@ export async function readArchive(
       " AND e.watched>=? AND e.watched<=? ORDER BY e.watched,e.entry_key",
     args: [...args, month + "-01", month + "-31"],
   });
-  const status = await db.execute({
-    sql: "SELECT completed FROM diary_sync WHERE owner=? AND handle=?",
-    args,
-  });
   return {
     films: records.rows.map((row) => JSON.parse(String(row.film)) as Film),
     months,
     month,
-    lastDaily: Number(status.rows[0]?.completed || 0),
+    lastDaily,
   };
 }
 
@@ -112,9 +116,9 @@ export async function syncBatch(after: string) {
   const users = due.rows.slice(0, batchSize).map((r) => String(r.username));
   const results = await Promise.allSettled(
     users.map(async (user) => {
-      const feed = await publicFeed(user);
-      if (!feed.ok) throw Error("Diary unavailable");
-      await saveDiary(db, user, diaryEntries(await feed.json()));
+      const feed = await publicFeed(user, "archive");
+      if (!Array.isArray(feed)) throw Error("Diary unavailable");
+      await saveDiary(db, user, diaryEntries(feed));
     }),
   );
   return {

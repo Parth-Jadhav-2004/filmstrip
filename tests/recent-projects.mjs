@@ -90,7 +90,7 @@ async function exercise(db, postgres) {
     const full = await listProjects(owner);
     assert.equal(full.projects.length, projectCount);
     assert.equal(full.drafts.length, draftCount);
-    const limited = await listProjects(owner, true);
+    const limited = await listProjects(owner, "recent");
     assert.deepEqual(limited.projects, full.projects.slice(0, 7));
     assert.deepEqual(limited.drafts, full.drafts.slice(0, 7));
     assert.deepEqual(await recentProjects(owner), {
@@ -129,6 +129,10 @@ async function exercise(db, postgres) {
     "INSERT INTO projects VALUES ('exact','Draft:two','Mixed','{}',99)",
   );
   await check("exact", 8, 6);
+  assert.deepEqual(await listProjects("exact", "copies"), {
+    projects: (await listProjects("exact")).projects,
+    drafts: [],
+  });
   await seed("only", 7, "i>0");
   await run("UPDATE projects SET modified=1 WHERE owner='only'");
   await check("only", 0, 7);

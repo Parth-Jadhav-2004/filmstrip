@@ -145,7 +145,7 @@ export default function Monthly({
     setOptions([]);
     if (!editing) return;
     let ignore = false;
-    loadGallery(editing)
+    loadGallery(editing, "posters")
       .catch(() => editing)
       .then((f) => {
         if (!ignore)

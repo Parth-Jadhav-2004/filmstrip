@@ -29,8 +29,10 @@ try {
   await db.exec(
     await readFile("migrations/20261225120000_clerk_identities.sql", "utf8"),
   );
+  let queries = 0;
   const pool = {
     async query(sql, args) {
+      queries++;
       const result = await db.query(sql, args);
       return { rows: result.rows, rowCount: result.affectedRows };
     },
@@ -69,12 +71,17 @@ try {
   const { POST, GET } = await import("../app/api/library/route.ts");
   const { recentProjects } = await import("../app/api/library/projects.ts");
   const { GET: admin } = await import("../app/api/admin/route.ts");
+  const { report } = await import("../app/api/admin/report.ts");
   const { periods, track, recordSync } =
     await import("../app/api/admin/usage.ts");
   const { metric } = await import("../app/api/catalog/cache.ts");
   const { testArchive } = await import("./archive.mjs");
   hooks.deregister();
   authHooks.deregister();
+  const empty = (await report(false)).summary;
+  assert.equal(empty.registered, 0);
+  assert.equal(empty.sync.linked, 0);
+  assert.equal(empty.sync.latest, 0);
   const origin = "http://localhost:3077",
     url = origin + "/api/library";
   async function call(data, status = 200) {
@@ -120,6 +127,9 @@ try {
   const original = await call(draft);
   assert.equal((await call()).drafts.length, 1);
   assert.equal((await call()).projects.length, 1);
+  const copies = await call({ action: "list", copiesOnly: true });
+  assert.deepEqual(copies.projects, (await call()).projects);
+  assert.deepEqual(copies.drafts, []);
   const recent = await recentProjects("clerk/user_sample");
   assert.deepEqual(recent.drafts, (await call()).drafts);
   assert.deepEqual(recent.projects, (await call()).projects);
@@ -173,7 +183,9 @@ try {
     metric("hit", "tmdb", "details");
   });
   await recordSync(2);
+  queries = 0;
   const response = await admin(request);
+  assert.equal(queries, 3);
   assert.equal(response.headers.get("cache-control"), "private, no-store");
   const { summary } = await response.json();
   assert.equal(summary.week.requests, 1);
@@ -187,8 +199,33 @@ try {
       summary.registered >= summary.active,
   );
   assert(!JSON.stringify(summary).includes("user_sample"));
+  queries = 0;
   const quick = await admin(new Request(request.url + "?live=1"));
+  assert.equal(queries, 1);
   assert.equal((await quick.json()).summary, undefined);
+  // At IST midnight a daily total and a completed second share a bucket.
+  const midnight = Date.parse("2099-01-01T00:00:00+05:30");
+  const end = midnight + 30000;
+  await db.query(
+    `INSERT INTO admin_usage(bucket,metric,total) VALUES
+      ($1,'live',9), ($2,'live',1), ($3,'live',2), ($3,'search',7),
+      ($4,'live',3), ($5,'live',9)`,
+    [end - 61000, end - 60000, midnight, end - 1000, end],
+  );
+  const clock = Date.now;
+  try {
+    Date.now = () => end + 500;
+    const full = await report(false);
+    assert.deepEqual(full.live, (await report(true)).live);
+    const expected = Array(60).fill(0);
+    expected[0] = 1;
+    expected[30] = 2;
+    expected[59] = 3;
+    assert.deepEqual(full.live.series, expected);
+    assert.equal(full.summary.today.requests, 7);
+  } finally {
+    Date.now = clock;
+  }
   for (const role of ["authenticated", "anon"]) {
     await db.exec("SET ROLE " + role);
     for (const table of ["admin_usage", "admin_activity", "admin_sync"])
