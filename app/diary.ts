@@ -5,18 +5,21 @@ export async function api(path: string, signal?: AbortSignal) {
   if (!r.ok) throw Error(result.error || "Unable to load films.");
   return result;
 }
-export async function loadGallery(f: Film) {
+export async function loadGallery(f: Film, mode: "all" | "posters" = "all") {
   const film = f.id ? f : await enrich(f, true);
   if (!/^\d+$/.test(film.id)) return film;
   const images = await api(
-    "catalog?id=" + film.id + "&type=" + film.type + "&gallery=1",
+    `catalog?id=${film.id}&type=${film.type}&gallery=1` +
+      (mode === "posters" ? "&postersOnly=1" : ""),
   );
   const merge = (a: string[] = [], b: string[] = []) => [
     ...new Set([...a, ...b]),
   ];
+  const posters = merge(film.posters, images.posters);
+  if (mode === "posters") return { ...film, posters };
   return {
     ...film,
-    posters: merge(film.posters, images.posters),
+    posters,
     stills: merge(film.stills, images.stills),
     logos: merge(film.logos, images.logos),
     languages: { ...film.languages, ...images.languages },
