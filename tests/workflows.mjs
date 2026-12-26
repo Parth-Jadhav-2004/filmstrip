@@ -130,6 +130,8 @@ try {
     ).includes("Portrait");
   await page.locator(".studio[data-collapsed=false]").waitFor();
   await click("Film");
+  await click("Replace with latest film");
+  await click("Cancel");
   await click("Browse diary");
   await page.getByText("Loading diary…").waitFor();
   await click("Close");
@@ -137,6 +139,7 @@ try {
   await page.getByText("Loading diary…").waitFor();
   release();
   await page.locator(".results b").first().waitFor();
+  assert.equal(details, 0, "Canceled latest film must not load catalog details");
   await click("Close");
   await click("Browse diary");
   await click("Use latest four");

@@ -650,6 +650,7 @@ export default function Studio({
     open("latest");
     try {
       const [entry] = await flow.read();
+      if (id !== latestId.current) return;
       if (!entry) throw Error("No recent diary entries found.");
       const movie = await flow.details(entry);
       if (id !== latestId.current) return;

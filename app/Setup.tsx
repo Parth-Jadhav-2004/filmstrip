@@ -151,7 +151,7 @@ export function Setup({
     let live = true;
     (entries ? Promise.resolve(entries) : getDiary(member.handle))
       .then(async (entries) => {
-        if (entries[0]) {
+        if (live && !selected.current && entries[0]) {
           const latest = await enrich(entries[0], true);
           if (live && !selected.current) choose(latest);
         }
