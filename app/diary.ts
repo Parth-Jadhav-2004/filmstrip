@@ -5,12 +5,22 @@ export async function api(path: string, signal?: AbortSignal) {
   if (!r.ok) throw Error(result.error || "Unable to load films.");
   return result;
 }
-// Reuse only public gallery URLs. Merge each watch's artwork after lookup.
-export type PosterCache = Map<
-  string,
-  { expires: number; posters: Promise<string[]> }
->;
-async function posterChoices(cache: PosterCache, path: string) {
+const pickerLifetime = 120_000;
+export type PosterCache = {
+  galleries: Map<string, { expires: number; posters: Promise<string[]> }>;
+  matches: WeakMap<Film, { expires: number; film: Film }>;
+};
+// Keep enriched metadata local to the original watch. Only gallery URLs
+// can be shared across different watches of the same film.
+async function matchWatch(watch: Film, picker?: PosterCache) {
+  const hit = picker?.matches.get(watch);
+  if (hit && hit.expires > Date.now()) return hit.film;
+  const film = await enrich(watch, true);
+  if (picker && /^\d+$/.test(film.id))
+    picker.matches.set(watch, { expires: Date.now() + pickerLifetime, film });
+  return film;
+}
+async function posterChoices(cache: PosterCache["galleries"], path: string) {
   const hit = cache.get(path);
   if (hit && hit.expires > Date.now()) return hit.posters;
   cache.delete(path);
@@ -18,7 +28,7 @@ async function posterChoices(cache: PosterCache, path: string) {
   const posters = api(path + "&postersOnly=1").then((images) =>
     images.posters.slice(0, 24),
   );
-  cache.set(path, { expires: Date.now() + 120_000, posters });
+  cache.set(path, { expires: Date.now() + pickerLifetime, posters });
   let choices: string[] = [];
   try {
     choices = await posters;
@@ -29,7 +39,7 @@ async function posterChoices(cache: PosterCache, path: string) {
   }
 }
 export async function loadGallery(f: Film, picker?: PosterCache) {
-  const film = f.id ? f : await enrich(f, true);
+  const film = f.id ? f : await matchWatch(f, picker);
   if (!/^\d+$/.test(film.id)) return film;
   const path = `catalog?id=${film.id}&type=${film.type}&gallery=1`;
   const merge = (a: string[] = [], b: string[] = []) => [
@@ -38,7 +48,7 @@ export async function loadGallery(f: Film, picker?: PosterCache) {
   if (picker)
     return {
       ...film,
-      posters: merge(film.posters, await posterChoices(picker, path)),
+      posters: merge(film.posters, await posterChoices(picker.galleries, path)),
     };
   const images = await api(path);
   return {

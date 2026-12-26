@@ -116,7 +116,10 @@ export default function Monthly({
   const link = useRef<HTMLAnchorElement>(null),
     seq = useRef(0);
   const cache = useRef(new Map<string, Promise<Artwork>>());
-  const picker = useRef<PosterCache>(new Map());
+  const picker = useRef<PosterCache>({
+    galleries: new Map(),
+    matches: new WeakMap(),
+  });
   const months = useMemo(() => {
     const values = new Set([month, ...(log?.months || []), ...visited]);
     for (let i = 0; i < 24; i++) {
