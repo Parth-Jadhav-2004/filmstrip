@@ -9,6 +9,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node tests/onboarding.mjs && node tests/transitions.mjs && node tests/returning.mjs && node tests/cloud.mjs && node tests/fallback.mjs && node tests/workflows.mjs && node tests/mobile.mjs && node tests/artwork.mjs && node tests/editor.mjs && node tests/studio.mjs && node tests/monthApi.mjs && node tests/monthly.mjs && node tests/daily.mjs && node tests/postgres.mjs",
     "test:catalog": "node tests/catalog.mjs",
+    "test:studio-preview": "node tests/studio-preview.mjs",
     "test:performance": "node tests/reopen.mjs && node tests/performance.mjs && node tests/diary-performance.mjs"
   },
   "keywords": [],
@@ -62,6 +63,7 @@
     "@types/pg": "^8.23.1",
     "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
+    "esbuild": "0.25.4",
     "playwright-core": "^1.66.1",
     "postcss": "^8.5.35",
     "prettier": "^3.10.3",

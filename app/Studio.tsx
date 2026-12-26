@@ -901,23 +901,33 @@ export default function Studio({
     }
     close();
   }
-  // Render once when the dialog canvas mounts. Konva draws the artwork
-  // directly at poster resolution, independent of zoom, DPR and edit handles.
-  const paintPreview = useCallback((canvas: HTMLCanvasElement | null) => {
-    if (!canvas) return;
-    try {
-      const image = stage.current?.getLayers()[0]?.toCanvas({ pixelRatio: 1 });
-      if (!image?.width || !image.height) throw Error("Empty preview");
-      canvas.width = image.width;
-      canvas.height = image.height;
-      canvas.getContext("2d")!.drawImage(image, 0, 0);
-      Util.releaseCanvas(image);
-    } catch {
-      setPreviewFailed(true);
-    }
-  }, []);
+  const loadingArtwork = artworkNote.startsWith("Loading");
+  // Late catalog details can update the project while the dialog is open.
+  // Refresh after Konva commits the new layer, including any decoded artwork.
+  const paintPreview = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      let image: HTMLCanvasElement | undefined;
+      try {
+        image = stage.current?.getLayers()[0]?.toCanvas({ pixelRatio: 1 });
+        if (!image?.width || !image.height) throw Error("Empty preview");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context || context.isContextLost?.()) throw Error("No canvas");
+        context.drawImage(image, 0, 0);
+        return () => Util.releaseCanvas(canvas);
+      } catch {
+        Util.releaseCanvas(canvas);
+        setPreviewFailed(true);
+      } finally {
+        if (image) Util.releaseCanvas(image);
+      }
+    },
+    [p],
+  );
   function preview(target: "preview" | "export") {
-    if (!stage.current || artworkNote.startsWith("Loading"))
+    if (!stage.current || loadingArtwork)
       return say("Please wait for the artwork.");
     if (target === "export" && p.grid && p.films.some((f) => !f.title))
       return say("Choose a film for each slot before exporting.");
@@ -2060,17 +2070,24 @@ export default function Studio({
           {gallery(true)}
         </Modal>
       )}
-      {(modal === "preview" || modal === "export") && previewFailed && (
-        <Modal title="Preview unavailable" close={close}>
-          <Text role="alert">
-            Couldn’t prepare this poster. Retry or choose different artwork.
-          </Text>
-          <Button className="primary" onClick={() => preview(modal)}>
-            Retry
-          </Button>
+      {(modal === "preview" || modal === "export") && loadingArtwork && (
+        <Modal title="Loading artwork" close={close}>
+          <Text role="status">{artworkNote}</Text>
         </Modal>
       )}
-      {modal === "preview" && !previewFailed && (
+      {(modal === "preview" || modal === "export") &&
+        !loadingArtwork &&
+        previewFailed && (
+          <Modal title="Preview unavailable" close={close}>
+            <Text role="alert">
+              Couldn’t prepare this poster. Retry or choose different artwork.
+            </Text>
+            <Button className="primary" onClick={() => preview(modal)}>
+              Retry
+            </Button>
+          </Modal>
+        )}
+      {modal === "preview" && !loadingArtwork && !previewFailed && (
         <Modal title="Preview" close={close}>
           <canvas
             ref={paintPreview}
@@ -2083,7 +2100,7 @@ export default function Studio({
           </Button>
         </Modal>
       )}
-      {modal === "export" && !previewFailed && (
+      {modal === "export" && !loadingArtwork && !previewFailed && (
         <Modal
           title="Export poster"
           close={() => {
@@ -2178,6 +2195,7 @@ export default function Studio({
           <ExportActions
             key={format + edge + effect}
             stage={stage}
+            project={p}
             title={p.grid ? p.heading : m.title}
             ratio={size[2]}
             format={format}
