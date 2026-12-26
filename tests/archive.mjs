@@ -93,8 +93,18 @@ export async function testArchive(db, call, identity) {
     assert.equal((await run()).failed, 0);
     rows = [film(4, "2026-01-01")];
     assert.equal((await get("cinema")).films.length, 1);
+    // Only the public download is shared across simultaneous sessions.
+    const before = feeds;
+    const guest = get("Cinema");
     identity.signIn();
-    const log = await get("Cinema");
+    const [publicLog, log] = await Promise.all([guest, get("Cinema")]);
+    assert.equal(feeds, before + 1);
+    assert.equal(publicLog.source, "feed");
+    assert.deepEqual(
+      publicLog.films.map((f) => f.date),
+      ["2026-01-01"],
+    );
+    assert.equal(publicLog.months, undefined);
     assert.equal(log.source, "archive");
     assert.equal(log.month, "2025-12");
     assert.equal(log.films.length, 2);
