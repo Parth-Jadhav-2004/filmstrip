@@ -26,6 +26,8 @@ const hooks = registerHooks({
 const { testArchive } = await import("./archive.mjs");
 const { POST } = await import("../app/api/library/route.ts");
 const { GET: diary } = await import("../app/api/diary/route.ts");
+// Model another route bundle loaded in the same worker.
+const { publicFeed } = await import("../app/api/diary/feed.ts?other");
 const { GET: review } = await import("../app/api/review/route.ts");
 const { GET: monthly } = await import("../app/api/monthly/route.ts");
 const { POST: daily } = await import("../app/api/diary/sync/route.ts");
@@ -74,8 +76,113 @@ const [entry] = await publicDiary.json();
 assert.equal(entry.review, "Light & shade");
 assert.equal(entry.poster, poster);
 assert.deepEqual(await (await review(reviewRequest)).json(), [entry]);
-// Recheck the destination path against this request's feed, retrying failed reads.
 const rss = globalThis.fetch;
+
+// Join even after headers arrive. A disconnected client cannot cancel the
+// download for the other callers, and archive mode never exposes reviews.
+const urls = [];
+const body = new TransformStream();
+const writer = body.writable.getWriter();
+const client = new AbortController();
+let upstreamSignal;
+globalThis.fetch = async (url, init) => {
+  urls.push(url);
+  assert.equal(init.cache, "no-store");
+  assert.equal(init.headers, undefined);
+  if (urls.length > 1) return rss();
+  upstreamSignal = init.signal;
+  return new Response(body.readable);
+};
+const firstDiary = diary(new Request(request, { signal: client.signal }));
+await writer.write(new TextEncoder().encode("\n"));
+const joined = Promise.all([
+  monthly(month),
+  publicFeed("cinema", "diary"),
+  publicFeed("cinema", "archive"),
+  publicFeed("Cinema", "diary"),
+  publicFeed("other", "diary"),
+]);
+client.abort();
+assert.equal(upstreamSignal.aborted, false);
+await writer.write(await (await rss()).bytes());
+await writer.close();
+const [monthlyResult, films, archive, upper, other] = await joined;
+assert.deepEqual(
+  urls,
+  ["cinema", "Cinema", "other"].map(
+    (user) => "https://letterboxd.com/" + user + "/rss/",
+  ),
+);
+assert.deepEqual(await (await firstDiary).json(), [entry]);
+assert.equal(monthlyResult.headers.get("cache-control"), "private, no-store");
+assert.deepEqual((await monthlyResult.json()).films, archive);
+assert.deepEqual(archive, [{ ...entry, review: "" }]);
+assert.deepEqual(films, [entry]);
+assert.equal(upper[0].user, "Cinema");
+assert.equal(other[0].user, "other");
+for (const field of ["posters", "stills", "logos"])
+  assert.notEqual(films[0][field], archive[0][field]);
+
+function disconnected() {
+  return new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.error(new Error("disconnect"));
+      },
+    }),
+  );
+}
+for (const [status, fail] of [
+  [404, () => new Response(null, { status: 404 })],
+  [502, () => new Response(null, { status: 503 })],
+  [502, () => new Response("invalid")],
+  [502, () => Promise.reject(new Error("offline"))],
+  [502, disconnected],
+]) {
+  let reads = 0;
+  globalThis.fetch = async () => (++reads === 1 ? fail() : rss());
+  const errors = await Promise.all([diary(request), diary(request)]);
+  assert.equal(reads, 1);
+  assert.deepEqual(
+    errors.map((r) => r.status),
+    [status, status],
+  );
+  assert.deepEqual(await errors[0].json(), await errors[1].json());
+  assert.deepEqual(await (await diary(request)).json(), [entry]);
+  assert.equal(reads, 2);
+}
+
+// Stop oversized streams without waiting for EOF.
+let canceled = false;
+globalThis.fetch = async () =>
+  new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(4_000_001));
+      },
+      cancel() {
+        canceled = true;
+      },
+    }),
+  );
+assert.equal((await diary(request)).status, 502);
+assert(canceled);
+
+// A full worker keeps existing downloads joinable and serves overflow directly.
+let downloads = 0;
+globalThis.fetch = () => {
+  downloads++;
+  return rss();
+};
+const users = Array.from({ length: 65 }, (_, i) => "member" + i);
+const burst = await Promise.all(
+  [...users, users[0], users[64]].map((user) => publicFeed(user, "diary")),
+);
+assert.equal(downloads, 66);
+assert(burst.every((films) => films[0].title === entry.title));
+console.log("Public RSS concurrency, disconnects, isolation and retries passed");
+
+// Recheck the destination path against this request's feed, retrying failed reads.
 const redirected = new Request(reviewRequest.url.replace("example/", "old/"));
 for (const failure of [false, true]) {
   let reads = 0;
