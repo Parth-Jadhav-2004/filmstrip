@@ -18,7 +18,7 @@ export async function live(db: Database, now: number) {
 export async function overview(db: Database, now: number, postgres = amplify) {
   const start = periods(now);
   const utc = Math.floor(now / day) * day;
-  const [usage, accounts, sync, size] = await Promise.all([
+  const [usage, stats, size] = await Promise.all([
     db.execute({
       sql: "SELECT bucket,metric,total FROM admin_usage WHERE bucket>=? AND metric<>'live' AND bucket<=?",
       args: [Math.min(start.month, start.week), start.today],
@@ -28,16 +28,13 @@ export async function overview(db: Database, now: number, postgres = amplify) {
       (SELECT count(*) FROM clerk_identities) AS registered,
       (SELECT count(*) FROM admin_activity WHERE last_day=?) AS active,
       (SELECT count(*) FROM projects) AS projects,
-      (SELECT count(*) FROM diary_entries) AS entries`,
-      args: [start.today],
-    }),
-    db.execute({
-      sql: `SELECT count(*) AS linked,
+      (SELECT count(*) FROM diary_entries) AS entries,
+      count(*) AS linked,
       count(CASE WHEN s.completed>=? THEN 1 END) AS done, max(s.completed) AS latest,
       (SELECT checked FROM admin_sync WHERE id=1) AS checked,
       (SELECT failed FROM admin_sync WHERE id=1) AS failed
       FROM diary_profiles p LEFT JOIN diary_sync s ON p.owner=s.owner AND lower(p.handle)=s.handle WHERE p.handle<>''`,
-      args: [utc],
+      args: [start.today, utc],
     }),
     db
       .execute({
@@ -82,17 +79,16 @@ export async function overview(db: Database, now: number, postgres = amplify) {
       throttled: counts["429"] || 0,
     };
   }
-  const a = accounts.rows[0],
-    s = sync.rows[0];
+  const s = stats.rows[0];
   return {
     at: now,
     today: totals(start.today),
     week: totals(start.week),
     month: totals(start.month),
-    registered: Number(a.registered),
-    active: Number(a.active),
-    projects: Number(a.projects),
-    entries: Number(a.entries),
+    registered: Number(s.registered),
+    active: Number(s.active),
+    projects: Number(s.projects),
+    entries: Number(s.entries),
     bytes: size?.rows[0]?.bytes == null ? null : Number(size.rows[0].bytes),
     sync: {
       linked: Number(s.linked),
