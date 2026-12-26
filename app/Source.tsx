@@ -14,6 +14,10 @@ import { demo, thumbnail, type Film } from "./model";
 import { Modal, UploadButton } from "./controls";
 import { api, enrich, type createDiary, readDiary } from "./diary";
 
+function titleKey(text: string) {
+  return text.trim().replace(/\s+/g, " ").toLowerCase();
+}
+
 function periodsFor(date: string) {
   const day = new Date(date + "T00:00:00Z");
   if (Number.isNaN(day.valueOf())) return [];
@@ -49,7 +53,7 @@ export function Source({
     [period, periodSet] = useState(""),
     [csv, csvSet] = useState(false),
     seq = useRef(0);
-  // Editing the title cancels the active request and clears busy.
+  // Only a different title cancels the active request and clears busy.
   const canSubmit = !!q.trim() && (diary || !busy);
   const input = useRef<HTMLInputElement>(null);
   const activeSearch = useRef<AbortController | null>(null);
@@ -123,7 +127,7 @@ export function Source({
     }
   }
   useEffect(() => {
-    if (diary || q.trim().length < 2) return;
+    if (diary || busy || q.trim().length < 2) return;
     if (flow?.cachedTitles(q)) {
       void search(q);
       return;
@@ -248,9 +252,11 @@ export function Source({
                     : "Search films and TV…"
                 }
                 onChange={(e) => {
+                  const next = e.target.value;
+                  setQ(next);
+                  if (!diary && busy && titleKey(next) === titleKey(q)) return;
                   activeSearch.current?.abort();
                   ++seq.current;
-                  setQ(e.target.value);
                   setResults([]);
                   error("");
                   setBusy(false);
