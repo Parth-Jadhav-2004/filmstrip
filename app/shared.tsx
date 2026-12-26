@@ -1,6 +1,6 @@
 "use client";
 import { SectionLink } from "./navigation";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Button } from "./ui/button";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 export function Brand({ section }: { section?: "guest" | "workspace" }) {
@@ -32,21 +32,47 @@ export function useTask() {
   return { busy, run, fail, error: error ? <p role="alert">{error}</p> : null };
 }
 const prints = [
-  ["b0", "2049", "Cinema", "01"],
-  ["b2", "K", "Editorial", "02"],
-  ["p3", "REPLICANT", "Archive", "03"],
+  ["b0", "2049", "Cinema", "01", "Desert"],
+  ["b2", "K", "Editorial", "02", "Monochrome"],
+  ["p3", "REPLICANT", "Archive", "03", "Type study"],
 ];
 export function Prints({ compact = false }: { compact?: boolean }) {
   const [pos, move] = useState(0);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const shift = (step: number) =>
+    move((current) => (current + step + prints.length) % prints.length);
+
   return (
     <section
       className={"showcase" + (compact ? " compact" : "")}
+      data-print={prints[pos][4]}
       aria-label="Poster examples"
     >
-      <div className="prints">
+      <div
+        className="prints"
+        onTouchStart={(event) => {
+          const point = event.touches[0];
+          start.current =
+            !compact && event.touches.length === 1
+              ? { x: point.clientX, y: point.clientY }
+              : null;
+        }}
+        onTouchCancel={() => {
+          start.current = null;
+        }}
+        onTouchEnd={(event) => {
+          const origin = start.current;
+          start.current = null;
+          if (!origin) return;
+          const point = event.changedTouches[0];
+          const dx = point.clientX - origin.x;
+          if (Math.abs(dx) > Math.max(35, Math.abs(point.clientY - origin.y)))
+            shift(dx < 0 ? 1 : -1);
+        }}
+      >
         {[-1, 1, 0].map((delta) => {
-          const i = (pos + delta + 3) % 3,
-            [key, title, style, num] = prints[i];
+          const i = (pos + delta + prints.length) % prints.length,
+            [key, title, , num] = prints[i];
           return (
             <figure key={key} className={"print paper" + i + " slot" + delta}>
               <img
@@ -79,22 +105,22 @@ export function Prints({ compact = false }: { compact?: boolean }) {
             variant="outline"
             size="icon"
             aria-label="Previous example"
-            onClick={() => move((pos + 2) % 3)}
+            onClick={() => shift(-1)}
           >
             <ArrowLeft />
           </Button>
           <span aria-live="polite">
             <span className="printStyle">{prints[pos][2]}</span>
-            <span className="printSubject">
-              {["Desert", "Monochrome", "Type study"][pos]}
-            </span>
-            <small>{pos + 1} / 3</small>
+            <span className="printSubject">{prints[pos][4]}</span>
+            <small>
+              {pos + 1} / {prints.length}
+            </small>
           </span>
           <Button
             variant="outline"
             size="icon"
             aria-label="Next example"
-            onClick={() => move((pos + 1) % 3)}
+            onClick={() => shift(1)}
           >
             <ArrowRight />
           </Button>

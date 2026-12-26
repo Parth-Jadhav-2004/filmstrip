@@ -43,7 +43,7 @@ function Landing() {
           <h1>
             Your films,
             <br />
-            framed.
+            <span>framed.</span>
           </h1>
           <p>
             Make a poster for any film. Search by title or connect your

@@ -34,6 +34,22 @@ try {
   await page.waitForURL("**/login");
   await page.goto(base);
   await layout("landing");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const themes = new Set();
+  for (const subject of ["Desert", "Monochrome", "Type study"]) {
+    await page.getByText(subject, { exact: true }).waitFor();
+    const colors = await page.locator(".publicPage").evaluate((page) => ({
+      background: getComputedStyle(page).backgroundColor,
+      button: getComputedStyle(page.querySelector(".pitch .cta"))
+        .backgroundColor,
+    }));
+    assert.equal(colors.button, "rgb(255, 255, 255)");
+    themes.add(colors.background);
+    await click("Next example");
+  }
+  assert.equal(themes.size, 3);
+  await page.getByText("Desert", { exact: true }).waitFor();
+  await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.getByText("Get started").click();
   await page.waitForURL("**/signup");
   await page.getByLabel("Password", { exact: true }).waitFor();
