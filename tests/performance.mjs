@@ -122,7 +122,14 @@ try {
       const field = page.getByLabel("Film or series title");
       await field.waitFor();
       const t = await now();
+      const pending =
+        key === "search" && page.waitForRequest("**/api/catalog?q=Fixture");
       await field.fill("Fixture");
+      if (pending) {
+        // Submitting the active automatic search must not restart it.
+        await pending;
+        await field.press("Enter");
+      }
       await page.waitForFunction(() =>
         document
           .querySelector('[role="dialog"]')
@@ -132,6 +139,7 @@ try {
       await button("Close").click();
     }
     await search("search");
+    assert.equal(queries, 1, "Enter must reuse the in-flight title search");
     await search("repeatSearch");
     timings.queries = queries;
     assert.equal(queries, 1, "Reopening search must reuse the exact title");
