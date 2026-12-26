@@ -116,9 +116,9 @@ export async function syncBatch(after: string) {
   const users = due.rows.slice(0, batchSize).map((r) => String(r.username));
   const results = await Promise.allSettled(
     users.map(async (user) => {
-      const feed = await publicFeed(user);
-      if (!feed.ok) throw Error("Diary unavailable");
-      await saveDiary(db, user, diaryEntries(await feed.json()));
+      const feed = await publicFeed(user, "archive");
+      if (!Array.isArray(feed)) throw Error("Diary unavailable");
+      await saveDiary(db, user, diaryEntries(feed));
     }),
   );
   return {

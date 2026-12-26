@@ -1,7 +1,7 @@
 import { XMLParser } from "fast-xml-parser";
 import { decode } from "he";
 import { blank, type Film } from "../../model";
-export async function publicFeed(user: string) {
+export async function publicFeed(user: string, mode: "diary" | "archive") {
   if (!/^[\w-]{1,40}$/.test(user))
     return Response.json(
       { error: "Enter a valid Letterboxd username." },
@@ -34,11 +34,16 @@ export async function publicFeed(user: string) {
           html.match(
             /<img[^>]*src="(https:\/\/a\.ltrbxd\.com\/[^"]+)"/i,
           )?.[1] || "";
-        const review = decode(
-          html.replace(/<\/p>|<br\s*\/?>/gi, "\n").replace(/<[^>]*>/g, ""),
-        )
-          .trim()
-          .replace(/^Watched on [^\n]+\.?$/i, "");
+        const review =
+          mode === "diary"
+            ? decode(
+                html
+                  .replace(/<\/p>|<br\s*\/?>/gi, "\n")
+                  .replace(/<[^>]*>/g, ""),
+              )
+                .trim()
+                .replace(/^Watched on [^\n]+\.?$/i, "")
+            : "";
         return {
           ...blank,
           title: field("filmTitle"),
@@ -55,7 +60,7 @@ export async function publicFeed(user: string) {
           posters: poster ? [poster] : [],
         };
       });
-    return Response.json(films, { headers: { "Cache-Control": "no-store" } });
+    return films;
   } catch {
     return Response.json(
       { error: "Letterboxd is unavailable. Retry or search for a title." },

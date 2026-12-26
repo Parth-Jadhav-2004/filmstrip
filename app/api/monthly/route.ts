@@ -160,13 +160,14 @@ export async function GET(req: NextRequest) {
     }
   }
   const [feed, profile] = await Promise.all([
-    publicFeed(user),
+    publicFeed(user, "archive"),
     member().catch(() => {
       console.error("Monthly account lookup unavailable.");
       return null;
     }),
   ]);
-  const films = feed.ok ? diaryEntries(await feed.json()) : [];
+  const available = Array.isArray(feed);
+  const films = available ? diaryEntries(feed) : [];
   try {
     if (
       profile &&
@@ -174,7 +175,7 @@ export async function GET(req: NextRequest) {
       profile.handle.toLowerCase() === user.toLowerCase()
     ) {
       const db = await database();
-      if (feed.ok) await saveDiary(db, user, films, profile.owner);
+      if (available) await saveDiary(db, user, films, profile.owner);
       const saved = await readArchive(
         db,
         profile.owner,
@@ -182,9 +183,9 @@ export async function GET(req: NextRequest) {
         month,
         preferred,
       );
-      if (feed.ok || saved.months.length)
+      if (available || saved.months.length)
         return Response.json(
-          { ...saved, source: "archive", stale: !feed.ok },
+          { ...saved, source: "archive", stale: !available },
           { headers },
         );
     }
@@ -192,6 +193,6 @@ export async function GET(req: NextRequest) {
     // A storage outage should still allow a story from the public feed.
     console.error("Monthly diary storage unavailable.");
   }
-  if (!feed.ok) return feed;
+  if (!available) return feed;
   return Response.json({ films, month, source: "feed" }, { headers });
 }
