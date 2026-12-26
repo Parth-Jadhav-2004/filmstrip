@@ -8,7 +8,7 @@ import {
   TextInput,
   Select,
 } from "./ui/editor";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Search, LoaderCircle, Film as Movie } from "lucide-react";
 import { demo, thumbnail, type Film } from "./model";
 import { Modal, UploadButton } from "./controls";
@@ -147,13 +147,34 @@ export function Source({
       if (id === seq.current) setBusy(false);
     }
   }
-  let list = results.filter(
-    (f) => !period || periodsFor(f.date).includes(period),
+  const { recent, periods, byDate } = useMemo(() => {
+    const byDate = new Map<string, string[]>();
+    const periods = new Set<string>();
+    if (!diary) return { recent: results, periods, byDate };
+    // Keep the menu in source order, even when the feed isn't chronological.
+    for (const { date } of results) {
+      if (byDate.has(date)) continue;
+      const labels = periodsFor(date);
+      byDate.set(date, labels);
+      for (const label of labels) periods.add(label);
+    }
+    // readDiary already sorts uploads by descending watch date.
+    const recent = csv
+      ? results
+      : [...results].sort((a, b) => b.date.localeCompare(a.date));
+    return { recent, periods, byDate };
+  }, [csv, diary, results]);
+  const watches = useMemo(
+    () =>
+      diary && period
+        ? recent.filter((f) => byDate.get(f.date)?.includes(period))
+        : recent,
+    [diary, recent, byDate, period],
   );
-  if (diary) list.sort((a, b) => b.date.localeCompare(a.date));
-  if (diary && sort !== "Recent watches") {
+  const list = useMemo(() => {
+    if (!diary || sort === "Recent watches") return watches;
     const unique = new Map<string, Film>();
-    for (const film of list) {
+    for (const film of watches) {
       const key = film.title.toLowerCase() + "-" + film.year;
       const old = unique.get(key);
       if (sort === "Highest rated") {
@@ -162,12 +183,24 @@ export function Source({
       } else
         unique.set(key, { ...(old || film), views: (old?.views || 0) + 1 });
     }
-    list = [...unique.values()].sort((a, b) =>
+    return [...unique.values()].sort((a, b) =>
       sort === "Highest rated" ? b.rating - a.rating : b.views! - a.views!,
     );
-  }
-  const periods = Array.from(
-    new Set(results.flatMap((f) => periodsFor(f.date))),
+  }, [diary, watches, sort]);
+  // Paging through watches shouldn't rebuild thousands of period options.
+  const periodSelect = useMemo(
+    () => (
+      <Select
+        aria-label="Recap period"
+        data={[
+          { value: "all", label: csv ? "All dates" : "Recent entries" },
+          ...periods,
+        ]}
+        value={period || "all"}
+        onChange={(v) => periodSet(v === "all" ? "" : v || "")}
+      />
+    ),
+    [csv, periods, period],
   );
   const [loading, setLoading] = useState(false);
   async function select(films: Film[]) {
@@ -320,18 +353,7 @@ export function Source({
                 onChange={(v) => sortBy(v || "Recent watches")}
               />
               <Box className="row">
-                <Select
-                  aria-label="Recap period"
-                  data={[
-                    {
-                      value: "all",
-                      label: csv ? "All dates" : "Recent entries",
-                    },
-                    ...periods,
-                  ]}
-                  value={period || "all"}
-                  onChange={(v) => periodSet(v === "all" ? "" : v || "")}
-                />
+                {periodSelect}
                 <Button
                   className="action"
                   disabled={list.length < 4}
