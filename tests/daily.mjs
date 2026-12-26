@@ -74,6 +74,21 @@ const [entry] = await publicDiary.json();
 assert.equal(entry.review, "Light & shade");
 assert.equal(entry.poster, poster);
 assert.deepEqual(await (await review(reviewRequest)).json(), [entry]);
+// Recheck the destination path against this request's feed, retrying failed reads.
+const rss = globalThis.fetch;
+const redirected = new Request(reviewRequest.url.replace("example/", "old/"));
+for (const failure of [false, true]) {
+  let reads = 0;
+  globalThis.fetch = async (url) => {
+    if (!url.endsWith("/rss/")) return Response.redirect(link);
+    reads++;
+    if (failure && reads === 1) return new Response(null, { status: 503 });
+    return rss();
+  };
+  assert.deepEqual(await (await review(redirected)).json(), [entry]);
+  assert.equal(reads, failure ? 2 : 1);
+}
+globalThis.fetch = rss;
 const recap = await (await monthly(month)).json();
 assert.equal(recap.source, "feed");
 assert.deepEqual(recap.films, [{ ...entry, review: "" }]);

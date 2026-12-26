@@ -1,6 +1,6 @@
 import { parse, type DefaultTreeAdapterMap } from "parse5";
 import { publicFeed } from "../diary/feed";
-import { blank } from "../../model";
+import { blank, type Film } from "../../model";
 
 function metadata(node: DefaultTreeAdapterMap["node"]): string | undefined {
   if (
@@ -26,6 +26,8 @@ function metadata(node: DefaultTreeAdapterMap["node"]): string | undefined {
 export async function GET(req: Request) {
   try {
     let url = new URL(new URL(req.url).searchParams.get("url") || "");
+    // A redirect can change the review slug without changing the diary.
+    let diary: { user: string; films: Film[] } | undefined;
     for (let i = 0; i < 4; i++) {
       if (
         !["https:", "http:"].includes(url.protocol) ||
@@ -48,16 +50,18 @@ export async function GET(req: Request) {
       const base = "https://" + url.hostname + url.pathname;
       const user = review?.[1] || "";
       if (user) {
-        const feed = await publicFeed(user, "diary");
-        if (Array.isArray(feed)) {
-          const match = feed.find(
-            (f) =>
-              f.link &&
-              new URL(f.link).pathname.replace(/\/$/, "") ===
-                url.pathname.replace(/\/$/, ""),
-          );
-          if (match) return Response.json([match]);
+        if (diary?.user !== user) {
+          diary = undefined;
+          const feed = await publicFeed(user, "diary");
+          if (Array.isArray(feed)) diary = { user, films: feed };
         }
+        const match = diary?.films.find(
+          (f) =>
+            f.link &&
+            new URL(f.link).pathname.replace(/\/$/, "") ===
+              url.pathname.replace(/\/$/, ""),
+        );
+        if (match) return Response.json([match]);
       }
       const res = await fetch(base, {
         redirect: "manual",
