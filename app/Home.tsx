@@ -2,9 +2,11 @@
 import {
   Suspense,
   use,
+  useMemo,
   useState,
   useEffect,
   useRef,
+  type RefObject,
   type ReactNode,
 } from "react";
 import type { InitialProjects } from "./api/library/projects";
@@ -64,6 +66,16 @@ const Library = clientScreen(
 );
 type Item = LocalItem & { id: string };
 type Tile = Omit<Item, "project"> & { project?: Project };
+type LibraryListing = { drafts: CloudRecord[]; projects: CloudRecord[] };
+export type LibraryCache = LibraryListing & {
+  draftRevisions: Map<string, number>;
+  copyRevisions: Map<string, number>;
+};
+function revisions(items: Item[]) {
+  const seen = new Map<string, number>();
+  for (const item of items) if (item.revision) seen.set(item.id, item.revision);
+  return seen;
+}
 const libraryPageSize = 24;
 function projectName({ name, project }: Tile) {
   return (
@@ -72,7 +84,11 @@ function projectName({ name, project }: Tile) {
     "Untitled"
   );
 }
-function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
+function mergeCloud(
+  local: Item[],
+  cloud: CloudRecord[],
+  previouslySeen?: Map<string, number>,
+): Tile[] {
   const tiles = new Map<string, Tile>(
     cloud.map((row) => [row.id, { ...row, revision: row.modified }]),
   );
@@ -80,6 +96,8 @@ function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
     if (
       !item.revision ||
       item.pending ||
+      // Offline, the last list can only rule out revisions it already saw.
+      (previouslySeen && previouslySeen.get(item.id) !== item.revision) ||
       tiles.get(item.id)?.revision === item.revision
     )
       tiles.set(item.id, item);
@@ -119,7 +137,45 @@ function ProjectShelves({
     </>
   );
 }
+type Preview = Pick<CloudRecord, "id" | "modified"> & { thumb: string };
+function previewKey(row: Pick<CloudRecord, "id" | "modified">) {
+  return row.id + ":" + row.modified;
+}
+
+function usePreviews(owner: string, draft: boolean, visible: Tile[]) {
+  const [previews, setPreviews] = useState(() => new Map<string, string>());
+  useEffect(() => {
+    const remote = visible.filter((item) => !item.project && !item.thumb);
+    const ids = remote
+      .filter((item) => !previews.has(previewKey(item)))
+      .map((item) => item.id);
+    if (!ids.length) return;
+    let current = true;
+    requestLibrary({ action: "previews", owner, draft, ids })
+      .then((rows: Preview[]) => {
+        if (!current) return;
+        // Retain just this page. A newer revision must not get an old image.
+        const next = new Map<string, string>();
+        for (const item of remote) {
+          const key = previewKey(item);
+          next.set(key, previews.get(key) ?? "");
+        }
+        for (const row of rows) {
+          const key = previewKey(row);
+          if (next.has(key)) next.set(key, row.thumb);
+        }
+        setPreviews(next);
+      })
+      .catch(() => {}); // A failed preview must not block opening the project.
+    return () => {
+      current = false;
+    };
+  }, [visible, owner, draft, previews]);
+  return previews;
+}
+
 function ProjectShelf({
+  owner,
   records,
   query,
   busy,
@@ -128,6 +184,7 @@ function ProjectShelf({
   action,
   renderTile,
 }: {
+  owner: string;
   records: Tile[];
   query: string;
   busy: boolean;
@@ -137,20 +194,31 @@ function ProjectShelf({
   renderTile: (item: Tile, index: number) => ReactNode;
 }) {
   const [requested, showPage] = useState({ query, page: 1 });
-  const matches = query
-    ? records.filter((item) => projectName(item).toLowerCase().includes(query))
-    : records;
+  const matches = useMemo(
+    () =>
+      query
+        ? records.filter((item) =>
+            projectName(item).toLowerCase().includes(query),
+          )
+        : records,
+    [query, records],
+  );
   const size = library ? libraryPageSize : 6;
   const pages = Math.max(1, Math.ceil(matches.length / size));
   const page =
     library && requested.query === query ? Math.min(requested.page, pages) : 1;
-  // A refresh can briefly show only device records before the cloud list arrives.
+  // Clamp the page once a deletion or a search has settled.
   useEffect(() => {
     if (requested.page !== page && (!busy || requested.query !== query))
       showPage({ query, page });
   }, [busy, page, query, requested]);
-  if (!records.length) return null;
   const start = (page - 1) * size;
+  const visible = useMemo(
+    () => matches.slice(start, start + size),
+    [matches, start, size],
+  );
+  const previews = usePreviews(owner, !copies, visible);
+  if (!records.length) return null;
   const label = copies ? "saved copies" : "drafts";
   function pageButton(name: string, target: number, icon: ReactNode) {
     const disabled = target === page || target < 1 || target > pages;
@@ -200,7 +268,13 @@ function ProjectShelf({
         </div>
       )}
       <div className="tiles">
-        {matches.slice(start, start + size).map(renderTile)}
+        {visible.map((item, index) => {
+          const thumb = previews.get(previewKey(item));
+          return renderTile(
+            thumb && !item.project ? { ...item, thumb } : item,
+            index,
+          );
+        })}
       </div>
     </section>
   );
@@ -354,12 +428,14 @@ function PosterDeck({
   );
 }
 export default function Home({
+  confirmed,
   initialProjects,
   member: m,
   path,
   openDraft,
   flow,
 }: {
+  confirmed: RefObject<LibraryCache | null>;
   initialProjects?: InitialProjects;
   flow: ReturnType<typeof createDiary>;
   openDraft: (id: string, revision?: number) => void;
@@ -407,10 +483,19 @@ export default function Home({
       crossOrigin: "anonymous",
     });
   const lastRefresh = useRef(0);
+  const refreshId = useRef(0);
+  useEffect(
+    () => () => {
+      refreshId.current++;
+      lastRefresh.current = 0;
+    },
+    [],
+  );
   const opening = useRef(initialProjects);
   const [partial, setPartial] = useState(false);
   const checked = useRef(new Map<string, number>());
   async function refresh() {
+    const request = ++refreshId.current;
     const initial = opening.current;
     opening.current = undefined;
     lastRefresh.current = Date.now();
@@ -428,12 +513,9 @@ export default function Home({
     const copies = projectPrefix(m.owner);
     const localDrafts = filtered(drafts),
       localCopies = filtered(copies);
-    // Retain the preview when expanding it to the full library.
-    if (!partial) {
-      store(localDrafts);
-      list(localCopies);
-    }
-    if (localDrafts.length || localCopies.length) setLoading(false);
+    // Device storage can contain old revisions and lack cloud-only projects.
+    // Publish one reconciled list, keeping the current shelves while we wait.
+    if (request !== refreshId.current) return;
     old(
       data.filter(
         ([k, v]) =>
@@ -451,30 +533,61 @@ export default function Home({
         try {
           await syncItem(m.owner, item.id, records === localDrafts);
         } catch (e) {
-          fail(syncWarning(e));
+          if (request === refreshId.current) fail(syncWarning(e));
         }
       }
     }
+    let cloud: LibraryListing | null;
+    let fallback: LibraryCache | null = null;
+    let complete = false;
     try {
       // Pending writes can change revisions after the page was rendered.
       const snapshot = retried ? null : await initial;
-      const cloud =
+      const result: LibraryListing =
         snapshot ?? (await requestLibrary({ action: "list", owner: m.owner }));
-      setPartial(!!snapshot?.partial);
       if (retried) data = await localEntries<Item>(m.owner, true);
+      if (request !== refreshId.current) return;
+      setPartial(!!snapshot?.partial);
+      cloud = result;
+      complete = !snapshot?.partial;
       checked.current = new Map(
-        cloud.drafts.map((row: CloudRecord) => [row.id, row.modified]),
-      );
-      store(mergeCloud(retried ? filtered(drafts) : localDrafts, cloud.drafts));
-      list(
-        mergeCloud(retried ? filtered(copies) : localCopies, cloud.projects),
+        result.drafts.map((row) => [row.id, row.modified]),
       );
     } catch {
+      if (request !== refreshId.current) return;
       lastRefresh.current = 0;
-      fail("Cloud library unavailable. Showing projects on this device.");
-    } finally {
-      setLoading(false);
+      fallback = confirmed.current;
+      cloud = fallback;
+      if (partial && !cloud) {
+        fail("Cloud library unavailable. Showing recent projects.");
+        return;
+      }
+      fail(
+        cloud
+          ? "Cloud library unavailable. Showing the last known list."
+          : "Cloud library unavailable. Showing projects on this device.",
+      );
     }
+    const currentDrafts = retried ? filtered(drafts) : localDrafts;
+    const currentCopies = retried ? filtered(copies) : localCopies;
+    if (cloud && complete)
+      confirmed.current = {
+        drafts: cloud.drafts,
+        projects: cloud.projects,
+        draftRevisions: revisions(currentDrafts),
+        copyRevisions: revisions(currentCopies),
+      };
+    store(
+      cloud
+        ? mergeCloud(currentDrafts, cloud.drafts, fallback?.draftRevisions)
+        : currentDrafts,
+    );
+    list(
+      cloud
+        ? mergeCloud(currentCopies, cloud.projects, fallback?.copyRevisions)
+        : currentCopies,
+    );
+    setLoading(false);
   }
   useEffect(() => {
     if (
@@ -602,6 +715,7 @@ export default function Home({
   function shelf(records: Tile[], copies: boolean, query: string) {
     return (
       <ProjectShelf
+        owner={m.owner}
         query={query}
         busy={busy}
         records={records}
@@ -707,6 +821,17 @@ export default function Home({
                           });
                         await del(draftKey(m.owner) + ":" + id);
                         deletedIndex.current = index;
+                        const previous = confirmed.current;
+                        if (previous)
+                          confirmed.current = {
+                            ...previous,
+                            drafts: previous.drafts.filter(
+                              (draft) => draft.id !== id,
+                            ),
+                          };
+                        store((current) =>
+                          current.filter((draft) => draft.id !== id),
+                        );
                         await refresh();
                       });
                       setDeleting(false);

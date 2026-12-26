@@ -24,15 +24,31 @@ function projectTooLarge() {
 }
 
 export async function requestLibrary(body?: object, keepalive = false) {
-  const payload = body && JSON.stringify(body);
+  let payload = body && JSON.stringify(body);
   if (
     body &&
     "action" in body &&
     body.action === "push" &&
     payload &&
     exceedsSyncLimit(payload)
-  )
-    throw projectTooLarge();
+  ) {
+    // An optional preview must never displace editable draft data.
+    if (
+      "draft" in body &&
+      body.draft === true &&
+      "item" in body &&
+      body.item &&
+      typeof body.item === "object" &&
+      "thumb" in body.item &&
+      body.item.thumb
+    ) {
+      payload = JSON.stringify({
+        ...body,
+        item: { ...body.item, thumb: undefined },
+      });
+      if (exceedsSyncLimit(payload)) throw projectTooLarge();
+    } else throw projectTooLarge();
+  }
   const r = await fetch(
     "/api/library",
     body

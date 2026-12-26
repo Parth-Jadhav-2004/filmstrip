@@ -24,7 +24,14 @@ import { Library } from "./Library";
 import { resolution } from "./export";
 import { ExportActions } from "./ExportActions";
 import Poster from "./Poster";
-import { memo, useCallback, useEffect, useRef, useState } from "react";
+import {
+  memo,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useRef,
+  useState,
+} from "react";
 import type Konva from "konva";
 import { Util } from "konva/lib/Util";
 import { get, set } from "idb-keyval";
@@ -752,6 +759,27 @@ export default function Studio({
       () => say("Save failed. Please try again."),
     );
   }
+  // Read the latest artwork state at save time. Finishing an image request
+  // should never turn an unchanged draft into a new edit.
+  const draftThumbnail = useEffectEvent((project: Project) => {
+    if (
+      p !== project ||
+      (!p.grid && p.films[0].needsDetails) ||
+      artworkNote.startsWith("Loading") ||
+      artworkNote.includes("unavailable")
+    )
+      return;
+    try {
+      return stage.current?.getLayers()[0]?.toDataURL({
+        pixelRatio: 0.12,
+        mimeType: "image/jpeg",
+        quality: 0.8,
+      });
+    } catch {
+      // A canvas allocation failure must not prevent saving the project.
+      return undefined;
+    }
+  });
   useEffect(() => {
     if (!ready || missing) return;
     let active = true;
@@ -765,6 +793,7 @@ export default function Studio({
           : saveLocal(member.owner, id, true, {
               version: 2,
               project: p,
+              thumb: draftThumbnail(p),
               modified: Date.now(),
             })
       )

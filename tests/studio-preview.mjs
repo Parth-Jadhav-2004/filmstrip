@@ -56,6 +56,7 @@ try {
     hasTouch: true,
   });
   const errors = [];
+  const uploads = [];
   page.on("pageerror", (e) => errors.push(e.message));
   const details = Promise.withResolvers();
   await page.route("**/*", async (route) => {
@@ -65,8 +66,11 @@ try {
         contentType: "text/html",
         body: '<!doctype html><meta name="viewport" content="width=device-width"><main></main>',
       });
-    if (path === "/api/library")
+    if (path === "/api/library") {
+      const { action, item } = route.request().postDataJSON();
+      if (action === "push") uploads.push(item);
       return route.fulfill({ json: { modified: 1 } });
+    }
     if (path === "/api/catalog") {
       await details.promise;
       return route.fulfill({
@@ -191,6 +195,28 @@ try {
   await button("Text").tap();
   await page.getByLabel("Director or creator").fill("Edited credit");
   await button("Done").tap();
+  await page
+    .locator(".saved")
+    .filter({ hasText: "Saved to cloud" })
+    .waitFor({ state: "attached" });
+  const edited = uploads.at(-1);
+  assert.equal(edited.project.films[0].director, "Edited credit");
+  assert.match(edited.thumb, /^data:image\/jpeg;base64,/);
+  assert.equal(
+    await page.evaluate((thumb) => {
+      const layer = window.Konva.stages[0].getLayers()[0];
+      return (
+        thumb ===
+        layer.toDataURL({
+          pixelRatio: 0.12,
+          mimeType: "image/jpeg",
+          quality: 0.8,
+        })
+      );
+    }, edited.thumb),
+    true,
+    "draft thumbnail should match the composed design",
+  );
   await button("Preview").tap();
   assert.equal(await full.evaluate((c) => window.matches(c)), false);
   await button("Close").tap();

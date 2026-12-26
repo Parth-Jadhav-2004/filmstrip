@@ -120,7 +120,15 @@ try {
   const item = {
     id: "one",
     name: "September",
-    project: { films: [1, 2, 3, 4], style: {} },
+    project: {
+      films: [
+        { still: "https://image.tmdb.org/t/p/w1280/scene.jpg" },
+        {},
+        {},
+        {},
+      ],
+      style: {},
+    },
   };
   const copy = await call({ action: "push", id: "one", item });
   const draft = { action: "push", id: "one", draft: true, item };
@@ -156,6 +164,30 @@ try {
   assert.deepEqual(recent.drafts, (await call()).drafts);
   assert.deepEqual(recent.projects, (await call()).projects);
   assert.equal(recent.partial, false);
+  const preview = { action: "previews", draft: true, ids: ["one"] };
+  assert.deepEqual(await call(preview), [
+    {
+      id: "one",
+      modified: original.modified,
+      thumb:
+        "/api/image?src=" +
+        encodeURIComponent("https://image.tmdb.org/t/p/w300/scene.jpg"),
+    },
+  ]);
+  await call({ ...preview, ids: Array(25).fill("one") }, 400);
+  await call({ ...preview, ids: ["draft:one"] }, 400);
+  await call({ ...preview, owner: "another" }, 403);
+  const thumb = "data:image/jpeg;base64,AAAA";
+  const saved = await call({
+    action: "push",
+    id: "two",
+    item: { ...item, id: "two", thumb },
+  });
+  assert.deepEqual(await call({ ...preview, draft: false, ids: ["two"] }), [
+    { id: "two", modified: saved.modified, thumb },
+  ]);
+  assert.deepEqual(await call({ ...preview, ids: ["two"] }), []);
+  await call({ action: "remove", id: "two", modified: saved.modified });
   await call(draft, 409);
   const edited = await call({ ...draft, modified: original.modified });
   assert.deepEqual(await call(pull), { item, revision: edited.modified });

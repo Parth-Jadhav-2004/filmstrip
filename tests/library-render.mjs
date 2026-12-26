@@ -15,12 +15,18 @@ const bundle = await build({
       import { createRoot } from "react-dom/client";
       import { get, setMany } from "idb-keyval";
       import Home from "./app/Home";
+      import { openDraft } from "./app/cloud";
       import { defaults, draftKey, projectPrefix } from "./app/profile";
       const member = { ...defaults("Tester"), owner: "test", step: 4, handle: "" };
       const root = createRoot(document.querySelector("#root"));
-      window.show = path => root.render(<Home member={member} path={path} flow={{}}
+      const confirmed = {current:null};
+      window.show = path => root.render(<Home confirmed={confirmed} member={member} path={path} flow={{}}
         openDraft={(id, revision) => window.opened = {id, revision}} />);
       window.newDraft = () => get(draftKey(member.owner) + ":" + location.pathname.split("/").pop());
+      window.edit = () => {
+        root.render(null);
+        return openDraft(member.owner, window.opened.id, window.opened.revision);
+      };
       window.seed = ({drafts, projects}) => setMany([
         ...drafts.map(row => [draftKey(member.owner) + ":" + row.id, row]),
         ...projects.map(row => [projectPrefix(member.owner) + row.id, row])
@@ -68,6 +74,171 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || undefined,
 });
 try {
+  for (const failRefresh of [false, true]) {
+    const page = await browser.newPage();
+    page.setDefaultTimeout(5000);
+    const keep = { id: "keep", name: "Avengers", modified: 500 };
+    const remove = { id: "remove", name: "Delete me", modified: 400 };
+    const drafts = [keep, remove];
+    const seen = [];
+    let gate;
+    function holdList() {
+      const started = Promise.withResolvers();
+      const pending = Promise.withResolvers();
+      gate = { started, pending };
+      return { requested: started.promise, release: pending.resolve };
+    }
+    await page.route("**/*", async (route) => {
+      if (route.request().resourceType() === "document")
+        return route.fulfill({
+          contentType: "text/html",
+          body: '<div id="root"></div>',
+        });
+      if (route.request().url().endsWith("/film/p0.jpg"))
+        return route.fulfill({ path: "public/film/p0.jpg" });
+      if (!route.request().url().endsWith("/api/library")) return route.abort();
+      const request = route.request().postDataJSON();
+      seen.push(request.action);
+      if (request.action === "list") {
+        if (gate) {
+          gate.started.resolve();
+          await gate.pending.promise;
+          if (failRefresh) return route.abort();
+        }
+        return route.fulfill({ json: { projects: [], drafts } });
+      }
+      if (request.action === "previews")
+        return route.fulfill({ json: [{ ...keep, thumb: "/film/p0.jpg" }] });
+      if (
+        request.action === "remove" &&
+        request.id === remove.id &&
+        request.modified === remove.modified
+      ) {
+        drafts.pop();
+        return route.fulfill({ json: {} });
+      }
+      if (request.action === "pull" && request.id === keep.id)
+        return route.fulfill({
+          json: {
+            revision: keep.modified,
+            item: {
+              ...keep,
+              project: {
+                films: [{ title: keep.name, poster: "/film/p0.jpg" }],
+              },
+            },
+          },
+        });
+      return route.abort();
+    });
+    await page.goto("https://library.test/library");
+    await page.addScriptTag({ content: bundle.outputFiles[0].text });
+    await page.evaluate(() => {
+      window.frames = [];
+      new MutationObserver(() =>
+        window.frames.push(
+          [...document.querySelectorAll(".tile > span:first-of-type")].map(
+            (el) => el.textContent,
+          ),
+        ),
+      ).observe(document.querySelector("#root"), {
+        childList: true,
+        subtree: true,
+      });
+      return window.seed({
+        drafts: [
+          { id: "old", name: "Dune", modified: 200, revision: 200 },
+          { id: "local", name: "Device only", modified: 100 },
+        ],
+        projects: [],
+      });
+    });
+    const show = () => page.evaluate(() => window.show("library"));
+    const button = (name) => page.getByRole("button", { name, exact: true });
+    const avengers = page.getByText("Avengers", { exact: true });
+    const frames = () => page.evaluate(() => window.frames.splice(0));
+    await show();
+    await avengers.waitFor();
+    assert((await frames()).every((row) => !row.includes("Dune")));
+    await page.waitForFunction(
+      () => document.querySelector(".tile img")?.naturalWidth > 0,
+    );
+    const refresh = holdList();
+    await button("Delete draft Delete me").click();
+    await button("Delete draft").click();
+    await refresh.requested;
+    await page.getByText(/Deleting draft/).waitFor();
+    const names = () =>
+      page.locator(".tile > span:first-of-type").allTextContents();
+    const expected = ["Avengers", "Device only"];
+    assert.deepEqual(await names(), expected);
+    refresh.release();
+    await page.getByText(/Deleting draft/).waitFor({ state: "hidden" });
+    if (failRefresh)
+      await page.getByText(/Cloud library unavailable/).waitFor();
+    assert.deepEqual(await names(), expected);
+    assert(
+      (await frames()).every(
+        (row) => row.includes("Avengers") && !row.includes("Dune"),
+      ),
+    );
+    await page.waitForFunction(
+      () => document.querySelector(".tile img")?.naturalWidth > 0,
+    );
+    assert(
+      !seen.includes("pull"),
+      "preview must not download an editable project",
+    );
+    await avengers.click();
+    await page.evaluate(() => window.edit());
+    await avengers.waitFor({ state: "hidden" });
+    if (failRefresh) {
+      // A newer revision saved in the editor must survive a failed listing.
+      await page.evaluate(() =>
+        window.seed({
+          drafts: [
+            {
+              id: "keep",
+              name: "Edited Avengers",
+              modified: 700,
+              revision: 700,
+            },
+            { id: "new", name: "New draft", modified: 600, revision: 600 },
+            {
+              id: "pending",
+              name: "Offline edit",
+              modified: 300,
+              revision: 250,
+              pending: "unsent",
+            },
+          ],
+          projects: [],
+        }),
+      );
+    }
+    const returning = holdList();
+    await show();
+    await returning.requested;
+    await page.evaluate(
+      () =>
+        new Promise((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(done)),
+        ),
+    );
+    returning.release();
+    await page.getByText("Device only", { exact: true }).waitFor();
+    assert.deepEqual(
+      await names(),
+      failRefresh
+        ? ["Edited Avengers", "New draft", "Offline edit", "Device only"]
+        : expected,
+    );
+    assert((await frames()).every((row) => !row.includes("Dune")));
+    await page.close();
+  }
+  console.log(
+    "Draft deletion, failed refresh, editor return and cloud thumbnails passed",
+  );
   for (const [count, rate, offline] of [
     [6, 1],
     [24, 1],
@@ -88,6 +259,7 @@ try {
         name: name + " " + i,
       }));
     const data = { drafts: rows("Draft"), projects: rows("Copy") };
+    const batches = [];
     await page.route("**/*", (route) => {
       if (route.request().resourceType() === "document")
         return route.fulfill({
@@ -96,8 +268,14 @@ try {
         });
       if (offline || !route.request().url().endsWith("/api/library"))
         return route.abort();
-      const { action, id, draft, modified } = route.request().postDataJSON();
+      const { action, id, draft, modified, ids } = route
+        .request()
+        .postDataJSON();
       if (action === "list") return route.fulfill({ json: data });
+      if (action === "previews") {
+        batches.push(ids);
+        return route.fulfill({ json: [] });
+      }
       if (
         action === "remove" &&
         draft &&
@@ -271,6 +449,11 @@ try {
       await page.waitForURL("**/editor/*");
       const draft = await page.evaluate(() => window.newDraft());
       assert.equal(draft.project.films[0].title, "Copy " + last);
+    }
+    if (offline) assert.equal(batches.length, 0);
+    else {
+      assert(batches.length >= 2);
+      assert(batches.every((ids) => ids.length && ids.length <= 24));
     }
     assert.deepEqual(errors, []);
     await page.close();

@@ -1,6 +1,6 @@
 import { database, hosted } from "./database";
 import { member } from "./member";
-import { listProjects } from "./projects";
+import { listProjects, projectPreviews } from "./projects";
 import { identity, preferences } from "../../profileSchemas";
 import { steps, destination } from "../../profile";
 import { z } from "zod";
@@ -119,9 +119,26 @@ async function handle(req: NextRequest) {
     );
   }
 
+  const validId = (id: unknown) =>
+    typeof id === "string" && /^[a-z0-9-]{1,64}$/i.test(id);
+  if (action === "previews") {
+    const { ids } = data;
+    if (
+      !Array.isArray(ids) ||
+      !ids.length ||
+      ids.length > 24 ||
+      !ids.every(validId)
+    )
+      return fail("Invalid preview selection.");
+    return NextResponse.json(
+      await projectPreviews(owner, ids, data.draft === true),
+      {
+        headers: { "Cache-Control": "private, no-store" },
+      },
+    );
+  }
   const id = data.id;
-  if (typeof id !== "string" || !/^[a-z0-9-]{1,64}$/i.test(id))
-    return fail("Invalid project.");
+  if (!validId(id)) return fail("Invalid project.");
   const storageId = data.draft === true ? "draft:" + id : id;
   if (action === "pull") {
     const ifRevision =

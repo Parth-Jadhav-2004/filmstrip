@@ -112,6 +112,22 @@ try {
   assert.equal(local.project.films[0].poster, "data:image/jpeg;base64,AAAA");
   assert.equal(sent.length, 2);
   assert.equal(sent[0], sent[1]);
+  response = "ok";
+  const result = await page.evaluate(async () => {
+    const item = {
+      id: "large",
+      project: { art: "a".repeat(7_999_000) },
+      thumb: "b".repeat(2000),
+    };
+    return client.requestLibrary({
+      action: "push",
+      draft: true,
+      id: "large",
+      item,
+    });
+  });
+  assert.equal(result.modified, 789);
+  assert(sent.at(-1) > 7_999_000 && sent.at(-1) < 8_000_000);
   console.log("Sync byte limit, local retries and recovery passed", sent);
 } finally {
   await browser.close();

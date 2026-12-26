@@ -1,10 +1,10 @@
 "use client";
 import { createDiary } from "./diary";
 import { usePathname } from "next/navigation";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import type { InitialProjects } from "./api/library/projects";
 import { navigate, clientScreen } from "./navigation";
-import Home from "./Home";
+import Home, { type LibraryCache } from "./Home";
 import { Setup } from "./AccountScreens";
 import type { Member } from "./profile";
 
@@ -35,6 +35,9 @@ export default function Workspace({
   }, []);
   // Never replay the opening snapshot after editing or switching screens.
   const [opening, setOpening] = useState(initialProjects);
+  // Keep the last confirmed list across editor visits for offline recovery.
+  // Workspace is keyed by account and never retains the projects themselves.
+  const confirmed = useRef<LibraryCache | null>(null);
   useEffect(() => {
     if (path !== "dashboard") setOpening(undefined);
   }, [path]);
@@ -59,6 +62,7 @@ export default function Workspace({
     );
   return (
     <Home
+      confirmed={confirmed}
       initialProjects={opening}
       flow={flow}
       member={profile}

@@ -1,4 +1,47 @@
-import { database } from "./database";
+import { thumbnail } from "../../model";
+import { amplify, database } from "./database";
+
+// Read only visible cards. Full listings can contain thousands of projects,
+// each with several megabytes of embedded images.
+export async function projectPreviews(
+  owner: string,
+  ids: string[],
+  draft: boolean,
+) {
+  const db = await database();
+  const prefix = draft ? "draft:" : "";
+  // Read one extra character to distinguish oversized uploads from complete images.
+  const limit = 65536;
+  const body = amplify ? "body::json" : "body";
+  const film = `${body} -> 'project' -> 'films' -> 0`;
+  const { rows } = await db.execute({
+    sql: `SELECT id,modified,
+          substr(${body} ->> 'thumb',1,${limit + 1}) AS thumb,
+          substr(${film} ->> 'still',1,${limit + 1}) AS still,
+          substr(${film} ->> 'poster',1,${limit + 1}) AS poster
+          FROM projects WHERE owner=? AND id IN (${ids.map(() => "?").join(",")})`,
+    args: [owner, ...ids.map((id) => prefix + id)],
+  });
+  return rows.flatMap((row) => {
+    for (const src of [row.thumb, row.still, row.poster]) {
+      if (typeof src !== "string" || src.length > limit) continue;
+      if (
+        !/^(?:https:\/\/|\/film\/[\w.-]+$|data:image\/(?:jpeg|png|webp);base64,)/.test(
+          src,
+        )
+      )
+        continue;
+      return [
+        {
+          id: String(row.id).slice(prefix.length),
+          modified: Number(row.modified),
+          thumb: thumbnail(src),
+        },
+      ];
+    }
+    return [];
+  });
+}
 
 export async function listProjects(
   owner: string,
