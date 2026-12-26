@@ -263,55 +263,61 @@ export default function Poster({
     center = !editor && !split;
   const withPoster = usesPoster(s.template);
   const bg = p.grid ? p.gridBackground || "" : m.still || m.poster,
-    logo = show.title ? filmLogo(m, s.template) : "";
-  const [loaded, setLoaded] = useState<{
-    sources: string[];
-    imgs: Record<string, HTMLImageElement>;
-  }>({ sources: [], imgs: {} });
+    logo = !p.grid && show.title ? filmLogo(m, s.template) : "",
+    fallback = !p.grid && !withPoster ? m.poster : "";
   // Compare only image strings. Text and position edits also replace the
   // films array and must not serialize multi-megabyte uploaded data URLs.
   const [first, second, third, fourth] = p.grid
     ? p.films.map((f) => f.poster || f.still)
-    : [m.poster, logo];
-  const sources = useMemo(
-    () =>
-      Array.from(
-        new Set([
-          show.credit ? letterboxdMark : "",
-          bg,
-          first,
-          second,
-          third,
-          fourth,
-        ]),
-      ).filter(Boolean),
-    [bg, show.credit, first, second, third, fourth],
-  );
+    : [withPoster ? m.poster : "", logo];
+  const sources = useMemo(() => {
+    const required = new Set([
+      show.credit ? letterboxdMark : "",
+      bg,
+      first,
+      second,
+      third,
+      fourth,
+    ]);
+    return {
+      urls: Array.from(required).filter(Boolean),
+      fallback: required.has(fallback) ? "" : fallback,
+    };
+  }, [bg, show.credit, first, second, third, fourth, fallback]);
+  const [loaded, setLoaded] = useState<{
+    sources: typeof sources | null;
+    imgs: Record<string, HTMLImageElement>;
+  }>({ sources: null, imgs: {} });
   useEffect(() => {
     let alive = true;
     if (loaded.sources === sources) return;
     const imgs: Record<string, HTMLImageElement> = {};
-    Promise.all([
-      fontReady,
-      ...sources.map(async (url) => {
-        if (loaded.imgs[url]) {
-          imgs[url] = loaded.imgs[url];
-          return;
-        }
-        const img = Konva.Util.createImageElement();
-        img.src = art(url);
-        try {
-          await img.decode();
-          imgs[url] = img;
-        } catch {}
-      }),
-    ]).then(() => {
+    async function load(url: string) {
+      if (loaded.imgs[url]) {
+        imgs[url] = loaded.imgs[url];
+        return;
+      }
+      const img = Konva.Util.createImageElement();
+      img.src = art(url);
+      try {
+        await img.decode();
+        imgs[url] = img;
+      } catch {
+        if (alive && url === bg && sources.fallback)
+          await load(sources.fallback);
+      }
+    }
+    // Retain a decoded inset across layout switches without requesting it
+    // until the backdrop fails or a layout actually needs the inset.
+    if (loaded.imgs[sources.fallback])
+      imgs[sources.fallback] = loaded.imgs[sources.fallback];
+    Promise.all([fontReady, ...sources.urls.map(load)]).then(() => {
       if (alive) setLoaded({ sources, imgs });
     });
     return () => {
       alive = false;
     };
-  }, [sources, loaded]);
+  }, [sources, loaded, bg]);
   const loadedOk = loaded.sources === sources,
     images = loaded.imgs;
   const bgImg = images[bg] || (!p.grid ? images[m.poster] : undefined),
@@ -509,12 +515,7 @@ export default function Poster({
   const creditWidth = credit ? measure.measureText(credit).width + 8 : 0;
   const note = !loadedOk
     ? "Loading artwork…"
-    : sources.some(
-          (u) =>
-            !images[u] &&
-            !(premiere && u === logo && title) &&
-            (p.grid || u !== m.poster || withPoster || !bgImg),
-        )
+    : sources.urls.some((u) => !images[u] && !(premiere && u === logo && title))
       ? "Image unavailable. Choose another image."
       : !p.grid && review?.cut
         ? "Review shortened to fit."
