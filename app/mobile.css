@@ -12,7 +12,8 @@
 .searchStart {
   display: none;
 }
-@media (max-width: 760px) {
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   :root {
     --low: #090a0b;
     --panel: #17191b;

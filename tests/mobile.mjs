@@ -101,7 +101,24 @@ try {
     await panel.waitFor({ state: "hidden" });
     await check(Math.floor(big.height) - 2);
     await click("Layers");
+    const handles = paper.locator("canvas").nth(1);
+    await handles.waitFor();
     await click("Done");
+    await handles.waitFor({ state: "detached" });
+    if (width === 390) {
+      await click("Layers");
+      await handles.waitFor();
+      const rect = await paper.boundingBox();
+      await page.touchscreen.tap(rect.x + 6, rect.y + 6);
+      await handles.waitFor({ state: "detached" });
+      const picker = page.getByLabel("Selected layer");
+      assert.equal(await picker.innerText(), "No layer selected");
+      await picker.tap();
+      await page.getByRole("option", { name: "Title", exact: true }).tap();
+      await handles.waitFor();
+      await click("Layers");
+      await handles.waitFor({ state: "detached" });
+    }
     await click("Film");
     if (width === 320) {
       await click("Film details");

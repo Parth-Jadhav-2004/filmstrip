@@ -39,6 +39,56 @@ try {
   await page.mouse.up();
   assert.ok(parseInt(await page.locator("output").first().innerText()) < 100);
   await click("Reset layer");
+  const handles = page.locator(".paper canvas").nth(1);
+  const title = page.locator(".layerList").getByText("Title", { exact: true });
+  await page.mouse.click(r.x + 5, r.y + 5);
+  await handles.waitFor({ state: "detached" });
+  assert.equal(await title.getAttribute("aria-pressed"), "false");
+  await title.click();
+  await handles.waitFor();
+  await page.keyboard.press("Escape");
+  await handles.waitFor({ state: "detached" });
+  await title.click();
+  await handles.waitFor();
+  await page.locator(".canvasBox").click({ position: { x: 3, y: 3 } });
+  await handles.waitFor({ state: "detached" });
+  await title.click();
+  await handles.waitFor();
+  await title.click();
+  await handles.waitFor({ state: "detached" });
+  await title.click();
+  await handles.waitFor();
+  await page.setViewportSize({ width: 860, height: 960 });
+  await page.locator(".styleStrip").waitFor();
+  await handles.waitFor({ state: "detached" });
+  for (const width of [861, 981, 1024, 1050, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    await button("Projects").waitFor();
+    await page.waitForFunction(() => {
+      const paper = document.querySelector(".paper").getBoundingClientRect();
+      const box = document.querySelector(".canvasBox").getBoundingClientRect();
+      return (
+        paper.width > 0 &&
+        paper.left >= box.left &&
+        paper.right <= box.right &&
+        paper.bottom <= box.bottom
+      );
+    });
+    assert.equal(await handles.count(), 0);
+    assert(
+      await page
+        .locator(".topbar")
+        .evaluate(
+          (el) =>
+            el.scrollWidth <= el.clientWidth &&
+            el.querySelector(".brand").scrollWidth <=
+              el.querySelector(".brand").clientWidth &&
+            getComputedStyle(el.querySelector(".primary")).backgroundColor ===
+              "rgb(255, 255, 255)",
+        ),
+      "Desktop toolbar at " + width,
+    );
+  }
   await click("Layout");
   const templates = page.locator(".layouts").last().getByRole("button");
   assert.equal(await templates.count(), 13);

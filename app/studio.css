@@ -261,7 +261,7 @@ input[type="color"] {
 .frame .cta {
   min-height: 50px !important;
   padding: 0 24px;
-  background: var(--accent);
+  background: var(--primary);
   color: #090909;
   font-weight: 660 !important;
   gap: 14px;
@@ -824,6 +824,10 @@ input[type="color"] {
   min-height: 38px;
 }
 @media (min-width: 861px) {
+  .studio .topbar > :is(.brand, .action, .primary, .icon, i, .saved) {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
   .studio {
     grid-template-columns: minmax(0, 1fr) clamp(395px, 32vw, 500px);
   }
@@ -835,6 +839,20 @@ input[type="color"] {
   }
   .studio .tools {
     padding-inline: 30px;
+  }
+}
+@media (min-width: 861px) and (max-width: 1099px) {
+  .studio .topbar {
+    padding-inline: clamp(14px, 1.75vw, 19px);
+  }
+  .studio .topbar i {
+    margin-inline: 8px;
+  }
+  .studio .topbar .saved {
+    margin-inline: 6px;
+  }
+  .studio .tools {
+    padding-inline: 18px;
   }
 }
 @media (max-width: 1020px) {
@@ -893,7 +911,8 @@ input[type="color"] {
     font-size: 16px;
   }
 }
-@media (max-width: 760px) {
+@media (max-width: 860px),
+  (max-width: 1024px) and (max-height: 519px) and (pointer: coarse) {
   .frame {
     padding: 0 5vw 34px;
   }

@@ -209,7 +209,7 @@ function Workspace({
   finish,
 }: {
   active?: Part;
-  select?: (id: Part) => void;
+  select?: (id?: Part) => void;
   p: Project;
   stage: React.RefObject<Konva.Stage | null>;
   patch: (s: Partial<Style>) => void;
@@ -235,7 +235,7 @@ function Workspace({
   }, [w, h]);
 
   const pinch = useRef({ distance: 0, zoom: 1 });
-  const pannable = zoom > 1 && !(active && finish);
+  const pannable = zoom > 1 && !(select && finish);
   useEffect(() => {
     const el = box.current;
     if (el && pannable && window.matchMedia(mobileEditor).matches) {
@@ -252,7 +252,7 @@ function Workspace({
   const zoomLabel = Math.round(zoom * 100) + "%";
   return (
     <Box component="main" className="workspace">
-      <Box className="tools row">
+      <Box className="tools row" onPointerDown={() => select?.()}>
         <Box className="row">
           <Select
             className="format"
@@ -299,6 +299,9 @@ function Workspace({
       <Box
         className="canvasBox"
         data-pannable={pannable}
+        onPointerDown={(event) => {
+          if (event.target === event.currentTarget) select?.();
+        }}
         ref={box}
         onTouchStartCapture={(e) => {
           if (e.touches.length === 2)
@@ -391,6 +394,7 @@ export default function Studio({
   checked?: { id: string; revision?: number; at: number };
 }) {
   const restored = useRef<Project | null>(null);
+  const [part, setPart] = useState<Part>();
   const [mobile, setMobile] = useState(false);
   const [collapsed, collapse] = useState(false);
   useEffect(() => {
@@ -398,6 +402,7 @@ export default function Studio({
     const sync = () => {
       setMobile(query.matches);
       collapse(query.matches);
+      setPart(undefined);
     };
     sync();
     query.addEventListener("change", sync);
@@ -405,8 +410,7 @@ export default function Studio({
   }, []);
   const [missing, unavailable] = useState(false);
 
-  const [part, setPart] = useState<Part>("title"),
-    [filter, filterBy] = useState("all");
+  const [filter, filterBy] = useState("all");
   const [p, update] = useState(() => compose(member, demo)),
     [tab, go] = useState<Tab>("Film"),
     [slot, focusSlot] = useState(0),
@@ -589,9 +593,11 @@ export default function Studio({
         ...(!premiere && { header: "Top label" }),
         credit: "Credit",
       };
-  const current = layers[part] ? part : (Object.keys(layers)[0] as Part);
-  const placement = s.parts?.[current] || {};
+  const editingLayers = tab === "Layers" && !collapsed;
+  const current = editingLayers && part && layers[part] ? part : undefined;
+  const placement = (current && s.parts?.[current]) || {};
   function adjust(v: Placement, merge = false) {
+    if (!current) return;
     patch({ parts: { ...s.parts, [current]: { ...placement, ...v } } }, merge);
   }
   const video = format === "webm",
@@ -823,6 +829,9 @@ export default function Studio({
   }
   useEffect(() => {
     const keys = (e: KeyboardEvent) => {
+      if (!modal && !e.defaultPrevented && e.key === "Escape") {
+        setPart(undefined);
+      }
       if (
         !modal &&
         (e.metaKey || e.ctrlKey) &&
@@ -1177,7 +1186,11 @@ export default function Studio({
   );
   return (
     <Box className="studio" data-collapsed={collapsed}>
-      <Box component="header" className="topbar">
+      <Box
+        component="header"
+        className="topbar"
+        onPointerDown={() => setPart(undefined)}
+      >
         <SectionLink
           href="/dashboard"
           onNavigate={(event) => {
@@ -1258,13 +1271,20 @@ export default function Studio({
         </Button>
       </Box>
       <Workspace
-        active={tab === "Layers" ? current : undefined}
-        select={tab === "Layers" ? setPart : undefined}
+        active={current}
+        select={editingLayers ? setPart : undefined}
         p={p}
         stage={stage}
         patch={patch}
         historyActions={mobile ? historyActions : undefined}
-        finish={mobile && !collapsed ? () => collapse(true) : undefined}
+        finish={
+          mobile && !collapsed
+            ? () => {
+                setPart(undefined);
+                collapse(true);
+              }
+            : undefined
+        }
         preview={() => preview("preview")}
         note={artworkNote}
         setNote={setNote}
@@ -1306,6 +1326,13 @@ export default function Studio({
                 key={key}
                 aria-pressed={active && !collapsed}
                 onClick={() => {
+                  if (key === "Layers" && !editingLayers) {
+                    setPart(
+                      layers.title ? "title" : (Object.keys(layers)[0] as Part),
+                    );
+                  } else {
+                    setPart(undefined);
+                  }
                   collapse(mobile && active && !collapsed);
                   if (!active) go(key);
                 }}
@@ -1747,25 +1774,32 @@ export default function Studio({
             <>
               <Box className="row">
                 <Title order={3}>Layers</Title>
-                <Button
-                  className="subtle"
-                  onClick={() =>
-                    patch({ parts: { ...s.parts, [current]: {} } })
-                  }
-                >
-                  <RotateCcw />
-                  Reset layer
-                </Button>
+                {current && (
+                  <Button
+                    className="subtle"
+                    onClick={() =>
+                      patch({ parts: { ...s.parts, [current]: {} } })
+                    }
+                  >
+                    <RotateCcw />
+                    Reset layer
+                  </Button>
+                )}
               </Box>
               {mobile ? (
                 <Select
                   aria-label="Selected layer"
-                  value={current}
-                  data={Object.entries(layers).map(([value, label]) => ({
-                    value,
-                    label,
-                  }))}
-                  onChange={(id) => setPart(id as Part)}
+                  value={current ?? "none"}
+                  data={[
+                    { value: "none", label: "No layer selected" },
+                    ...Object.entries(layers).map(([value, label]) => ({
+                      value,
+                      label,
+                    })),
+                  ]}
+                  onChange={(id) =>
+                    setPart(id === "none" ? undefined : (id as Part))
+                  }
                 />
               ) : (
                 <Box className="layerList">
@@ -1774,73 +1808,84 @@ export default function Studio({
                       className="action"
                       key={id}
                       aria-pressed={id === current}
-                      onClick={() => setPart(id as Part)}
+                      onClick={() =>
+                        setPart(id === current ? undefined : (id as Part))
+                      }
                     >
                       {label}
                     </Button>
                   ))}
                 </Box>
               )}
-              <Range
-                label="Layer size"
-                min={10}
-                max={300}
-                value={Math.round((placement.scale || 1) * 100)}
-                unit="%"
-                update={(v) => adjust({ scale: v / 100 }, true)}
-              />
-              <div className="layerPosition">
-                {(["x", "y"] as const).map((axis, i) => (
+              {current ? (
+                <>
                   <Range
-                    key={axis}
-                    label={axis.toUpperCase()}
-                    min={-size[i]}
-                    max={Number(size[i])}
-                    value={placement[axis] || 0}
-                    update={(v) => adjust({ [axis]: v }, true)}
+                    label="Layer size"
+                    min={10}
+                    max={300}
+                    value={Math.round((placement.scale || 1) * 100)}
+                    unit="%"
+                    update={(v) => adjust({ scale: v / 100 }, true)}
                   />
-                ))}
-              </div>
-              <Text className="hint">
-                Drag on the canvas or resize with the corner handles. Empty
-                fields appear when filled in.
-              </Text>
-              <Box className="checks">
-                {(["hidden", "locked"] as const).map((k) => (
-                  <Checkbox
-                    key={k}
-                    checked={!!placement[k]}
-                    label={k === "hidden" ? "Hidden" : "Locked"}
-                    onChange={() => adjust({ [k]: !placement[k] })}
-                  />
-                ))}
-              </Box>
-              {!["logo", "poster", "rating"].includes(current) && (
-                <Select
-                  label="Layer font"
-                  data={fonts}
-                  value={
-                    placement.font ||
-                    (["title", "heading"].includes(current)
-                      ? s.font
-                      : premiere && ["credit", "badges"].includes(current)
-                        ? "Space Mono"
-                        : fonts[2])
-                  }
-                  onChange={(v) => adjust({ font: v || undefined })}
-                />
-              )}
-              {!["logo", "poster"].includes(current) && (
-                <ColorInput
-                  label="Layer color"
-                  value={
-                    placement.color ||
-                    (current === "rating" ? s.accent : s.color)
-                  }
-                  onChange={(color) => {
-                    if (/^#[a-f0-9]{6}$/i.test(color)) adjust({ color }, true);
-                  }}
-                />
+                  <div className="layerPosition">
+                    {(["x", "y"] as const).map((axis, i) => (
+                      <Range
+                        key={axis}
+                        label={axis.toUpperCase()}
+                        min={-size[i]}
+                        max={Number(size[i])}
+                        value={placement[axis] || 0}
+                        update={(v) => adjust({ [axis]: v }, true)}
+                      />
+                    ))}
+                  </div>
+                  <Text className="hint">
+                    Drag on the canvas or resize with the corner handles. Empty
+                    fields appear when filled in.
+                  </Text>
+                  <Box className="checks">
+                    {(["hidden", "locked"] as const).map((k) => (
+                      <Checkbox
+                        key={k}
+                        checked={!!placement[k]}
+                        label={k === "hidden" ? "Hidden" : "Locked"}
+                        onChange={() => adjust({ [k]: !placement[k] })}
+                      />
+                    ))}
+                  </Box>
+                  {!["logo", "poster", "rating"].includes(current) && (
+                    <Select
+                      label="Layer font"
+                      data={fonts}
+                      value={
+                        placement.font ||
+                        (["title", "heading"].includes(current)
+                          ? s.font
+                          : premiere && ["credit", "badges"].includes(current)
+                            ? "Space Mono"
+                            : fonts[2])
+                      }
+                      onChange={(v) => adjust({ font: v || undefined })}
+                    />
+                  )}
+                  {!["logo", "poster"].includes(current) && (
+                    <ColorInput
+                      label="Layer color"
+                      value={
+                        placement.color ||
+                        (current === "rating" ? s.accent : s.color)
+                      }
+                      onChange={(color) => {
+                        if (/^#[a-f0-9]{6}$/i.test(color))
+                          adjust({ color }, true);
+                      }}
+                    />
+                  )}
+                </>
+              ) : (
+                <Text className="hint">
+                  Choose a layer above or select it on the poster to edit it.
+                </Text>
               )}
               <Divider />
               <Checkbox

@@ -1,7 +1,7 @@
 @import "tailwindcss";
 @import "@clerk/ui/themes/shadcn.css";
 @theme {
-  --color-primary: #ffc857;
+  --color-primary: #fff;
   --color-primary-foreground: #090909;
   --color-foreground: #fafaf8;
   --color-background: #000;
@@ -22,7 +22,7 @@
   --card: #101010;
   --card-foreground: #fafaf8;
   --foreground: #fafaf8;
-  --primary: #ffc857;
+  --primary: #fff;
   --primary-foreground: #090909;
   --input: #383838;
   --destructive: #ff807a;
@@ -199,7 +199,7 @@ small,
   padding: 0 15px;
 }
 .primary {
-  background: var(--accent);
+  background: var(--primary);
   color: #111;
   border-color: transparent;
   font-weight: 730;

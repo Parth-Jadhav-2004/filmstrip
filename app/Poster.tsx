@@ -235,7 +235,7 @@ function Stars({
 type Props = {
   canvasScale?: number;
   active?: Part;
-  select?: (id: Part) => void;
+  select?: (id?: Part) => void;
   project: Project;
   stageRef: RefObject<Konva.Stage | null>;
   change: (v: Partial<Style>) => void;
@@ -571,7 +571,10 @@ export default function Poster({
   function layer(id: Part, x = 0, y = 0) {
     const settings = parts[id] || {};
     const scale = settings.scale || 1;
-    const activate = () => select?.(id);
+    const activate = (event: Konva.KonvaEventObject<Event>) => {
+      event.cancelBubble = true;
+      select?.(id);
+    };
     function save(e: Konva.KonvaEventObject<Event>) {
       const n = e.currentTarget;
       guide([]);
@@ -649,7 +652,7 @@ export default function Poster({
     gw = (gh * 2) / 3;
   return (
     <Stage ref={stageRef} width={w} height={h}>
-      <Layer>
+      <Layer onClick={() => select?.()} onTap={() => select?.()}>
         <Rect width={w} height={h} fill={s.base} />
         {back && (
           <Picture
