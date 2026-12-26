@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useRef, useState, useMemo } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useMemo } from "react";
 import {
   Anchor,
   Box,
@@ -37,6 +37,7 @@ import {
   type PosterHit,
   drawStory,
   paginate,
+  visibleFilms,
   type Layout,
   type Artwork,
 } from "./story";
@@ -75,8 +76,8 @@ export default function Monthly({
   const month = log?.month || monthKey(),
     films = log?.films ?? empty;
   const loading = !!request;
-  const [error, fail] = useState(""),
-    [done, progress] = useState(0);
+  const [error, fail] = useState("");
+  const [fontsReady, setFontsReady] = useState(false);
   const [layout, setLayout] = useState<Layout>("Auto"),
     [page, turn] = useState(0),
     [ratings, rate] = useState(true);
@@ -99,6 +100,7 @@ export default function Monthly({
   const [decoding, setDecoding] = useState(false);
   const images = useMemo(() => {
     if (!originals) return;
+    if (!replacements.size) return originals;
     const result = new Map(originals);
     for (const [entry, key] of keys) {
       const edit = replacements.get(key);
@@ -106,7 +108,7 @@ export default function Monthly({
     }
     return result;
   }, [originals, replacements, keys]);
-  const [preview, show] = useState<{
+  const [rendered, show] = useState<{
     url: string;
     file: File;
     hits: PosterHit[];
@@ -126,10 +128,14 @@ export default function Monthly({
   }, [log, month, visited]);
   const slides = useMemo(() => paginate(films, layout), [films, layout]);
   const editing = artIndex === null ? undefined : films[artIndex];
-  const missing = images
-    ? films.filter((f) => !images.get(f)?.poster).length
-    : 0;
   const card = slides[page];
+  const visible = useMemo(() => (card ? visibleFilms(card) : []), [card]);
+  const done = originals?.size ?? 0;
+  const missing = images
+    ? films.filter((f) => images.has(f) && !images.get(f)?.poster).length
+    : 0;
+  const ready = fontsReady && !!images && visible.every((f) => images.has(f));
+  const preview = ready && rendered?.card === card ? rendered : undefined;
   function focusPoster(index: number) {
     editPoster(index);
     const hidden =
@@ -242,19 +248,36 @@ export default function Monthly({
     [],
   );
   useEffect(() => {
-    if (!films.length) return;
-    const controller = new AbortController();
-    progress(0);
-    setImages(undefined);
-    Promise.all([
-      artwork(films, cache.current, controller.signal, progress),
-      ...fonts
+    Promise.all(
+      fonts
         .slice(1, 4)
         .map((f) => document.fonts.load('38px "' + f + '"').catch(() => {})),
-    ]).then(([map]) => {
-      if (!controller.signal.aborted) setImages(map);
+    ).then(() => setFontsReady(true));
+  }, []);
+  const completesSlide = useEffectEvent(
+    (map: ReadonlyMap<Film, Artwork>, film: Film) =>
+      visible.includes(film) && visible.every((f) => map.has(f)),
+  );
+  useEffect(() => {
+    if (!films.length) return;
+    const controller = new AbortController();
+    let timer: number | undefined;
+    setImages(undefined);
+    artwork(films, cache.current, controller.signal, (count, map, film) => {
+      // Snapshot the workers' growing map. Batch background updates, but
+      // publish the selected slide immediately, even out of request order.
+      function publish() {
+        window.clearTimeout(timer);
+        timer = undefined;
+        setImages(new Map(map));
+      }
+      if (count === films.length || completesSlide(map, film)) publish();
+      else timer ??= window.setTimeout(publish, 200);
     });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      window.clearTimeout(timer);
+    };
   }, [films]);
   function render(i: number, hits?: PosterHit[]) {
     return drawStory(slides[i], films, images!, {
@@ -270,13 +293,19 @@ export default function Monthly({
   }
   const filename = (i: number) =>
     "diary-" + month + "-" + String(i + 1).padStart(2, "0") + ".png";
+  // Background completions never change a settled poster. Only redraw
+  // when the active slide becomes ready or the user edits the story.
+  const drawPreview = useEffectEvent((hits: PosterHit[]) => render(page, hits));
   useEffect(() => {
     let stop = false,
       url = "";
-    if (!images || !card) return;
+    if (!ready || !card) {
+      show(undefined);
+      return;
+    }
     setRendering(true);
     const hits: PosterHit[] = [];
-    png(render(page, hits))
+    png(drawPreview(hits))
       .then((blob) => {
         if (stop) return;
         url = URL.createObjectURL(blob);
@@ -300,7 +329,7 @@ export default function Monthly({
       stop = true;
       if (url) URL.revokeObjectURL(url);
     };
-  }, [card, images, page, ratings, credit, month, colors]);
+  }, [card, ready, replacements, page, ratings, credit, month, colors]);
   function download(url: string, name: string) {
     if (!link.current) return;
     link.current.href = url;
@@ -476,7 +505,7 @@ export default function Monthly({
         <Box className="storyEditor">
           <Box className="storyMedia" data-detail={!!crop && detail}>
             <Box className="storyViewport">
-              {preview?.card === card ? (
+              {preview ? (
                 <Box className="storyFrame">
                   <Image src={preview.url} alt="Monthly Story preview" />
                   {preview.hits.map(({ film, x, y, w, h }, i) => (
@@ -636,7 +665,7 @@ export default function Monthly({
                 Title cards for missing artwork · {missing}
               </Text>
             )}
-            {images && (
+            {(editing || ready) && (
               <Button
                 className="subtle"
                 disabled={saving || decoding}
@@ -645,8 +674,9 @@ export default function Monthly({
                     ? editPoster(null)
                     : focusPoster(
                         films.indexOf(
-                          card.films.find((f) => !images.get(f)?.poster) ??
-                            card.films[0],
+                          card.films.find(
+                            (f) => images?.has(f) && !images.get(f)?.poster,
+                          ) ?? card.films[0],
                         ),
                       )
                 }
@@ -669,7 +699,11 @@ export default function Monthly({
                       f.date.slice(-2) +
                       " · " +
                       f.title +
-                      (!images?.get(f)?.poster ? " · " + "Missing" : ""),
+                      (!images?.has(f)
+                        ? " · Loading"
+                        : !images.get(f)?.poster
+                          ? " · Missing"
+                          : ""),
                   }))}
                   onChange={(v) => v !== null && focusPoster(Number(v))}
                 />
@@ -753,6 +787,11 @@ export default function Monthly({
                 )}
               </Box>
             )}
+            {preview && done < films.length && (
+              <Text className="hint">
+                Loading artwork… {done} / {films.length}
+              </Text>
+            )}
             <Button
               disabled={!preview || rendering || saving || decoding}
               className="primary"
@@ -766,7 +805,13 @@ export default function Monthly({
             {slides.length > 1 && (
               <Button
                 className="action"
-                disabled={!preview || rendering || saving || decoding}
+                disabled={
+                  !preview ||
+                  done < films.length ||
+                  rendering ||
+                  saving ||
+                  decoding
+                }
                 onClick={zip}
               >
                 {saving ? "Rendering…" : "Download all slides as ZIP"}
