@@ -126,9 +126,11 @@ try {
         key === "search" && page.waitForRequest("**/api/catalog?q=Fixture");
       await field.fill("Fixture");
       if (pending) {
-        // Submitting the active automatic search must not restart it.
+        // Equivalent edits and Enter must not restart the active search.
         await pending;
         await field.press("Enter");
+        await field.fill("fixture ");
+        assert.equal(await field.inputValue(), "fixture ");
       }
       await page.waitForFunction(() =>
         document
@@ -139,7 +141,7 @@ try {
       await button("Close").click();
     }
     await search("search");
-    assert.equal(queries, 1, "Enter must reuse the in-flight title search");
+    assert.equal(queries, 1, "Equivalent edits must reuse the active search");
     await search("repeatSearch");
     timings.queries = queries;
     assert.equal(queries, 1, "Reopening search must reuse the exact title");
