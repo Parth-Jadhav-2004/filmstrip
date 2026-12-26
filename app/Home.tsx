@@ -20,6 +20,7 @@ import {
 import { requestLibrary } from "./libraryClient";
 import { Bar, launch, useConfirmation, useTask } from "./kit";
 import { Button } from "./ui/button";
+import { Input } from "./ui/input";
 import { Skeleton } from "./ui/skeleton";
 import {
   ArrowUpRight,
@@ -63,6 +64,14 @@ const Library = clientScreen(
 );
 type Item = LocalItem & { id: string };
 type Tile = Omit<Item, "project"> & { project?: Project };
+const libraryPageSize = 24;
+function projectName({ name, project }: Tile) {
+  return (
+    name ||
+    (project?.grid ? project.heading : project?.films[0].title) ||
+    "Untitled"
+  );
+}
 function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
   const tiles = new Map<string, Tile>(
     cloud.map((row) => [row.id, { ...row, revision: row.modified }]),
@@ -79,52 +88,84 @@ function mergeCloud(local: Item[], cloud: CloudRecord[]): Tile[] {
 }
 function ProjectShelves({
   projects,
+  library,
   items,
   saved,
   shelf,
 }: {
   projects?: InitialProjects;
+  library: boolean;
   items: Tile[];
   saved: Tile[];
-  shelf: (rows: Tile[], copies?: boolean) => ReactNode;
+  shelf: (rows: Tile[], copies: boolean, query: string) => ReactNode;
 }) {
   const cloud = projects && use(projects);
+  const [search, setSearch] = useState("");
+  const query = library ? search.trim().toLowerCase() : "";
   return (
     <>
-      {shelf(cloud?.drafts ?? items)}
-      {shelf(cloud?.projects ?? saved, true)}
+      {library &&
+        (search || Math.max(items.length, saved.length) > libraryPageSize) && (
+          <Input
+            type="search"
+            aria-label="Search library by name"
+            placeholder="Search library by name"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+          />
+        )}
+      {shelf(cloud?.drafts ?? items, false, query)}
+      {shelf(cloud?.projects ?? saved, true, query)}
     </>
   );
 }
 function ProjectShelf({
   records,
+  query,
+  busy,
   library,
   copies,
   action,
   renderTile,
 }: {
   records: Tile[];
+  query: string;
+  busy: boolean;
   library: boolean;
   copies: boolean;
   action: ReactNode;
-  renderTile: (item: Tile) => ReactNode;
+  renderTile: (item: Tile, index: number) => ReactNode;
 }) {
-  const [requestedPage, showPage] = useState(1);
+  const [requested, showPage] = useState({ query, page: 1 });
+  const matches = query
+    ? records.filter((item) => projectName(item).toLowerCase().includes(query))
+    : records;
+  const size = library ? libraryPageSize : 6;
+  const pages = Math.max(1, Math.ceil(matches.length / size));
+  const page =
+    library && requested.query === query ? Math.min(requested.page, pages) : 1;
+  // A refresh can briefly show only device records before the cloud list arrives.
+  useEffect(() => {
+    if (requested.page !== page && (!busy || requested.query !== query))
+      showPage({ query, page });
+  }, [busy, page, query, requested]);
   if (!records.length) return null;
-  const size = library ? 24 : 6;
-  const pages = Math.ceil(records.length / size);
-  // A delete or sync can remove the last page.
-  const page = Math.min(requestedPage, pages);
   const start = (page - 1) * size;
   const label = copies ? "saved copies" : "drafts";
   function pageButton(name: string, target: number, icon: ReactNode) {
+    const disabled = target === page || target < 1 || target > pages;
+    const description = name + " page of " + label;
     return (
       <Button
         variant="ghost"
         size="icon"
-        aria-label={name + " page of " + label}
-        disabled={target === page || target < 1 || target > pages}
-        onClick={() => showPage(target)}
+        aria-label={description}
+        title={description}
+        aria-disabled={disabled}
+        tabIndex={disabled ? -1 : 0}
+        onClick={() => {
+          if (!disabled) showPage({ query, page: target });
+        }}
       >
         {icon}
       </Button>
@@ -150,8 +191,16 @@ function ProjectShelf({
           </nav>
         )}
       </div>
+      {library && (query || records.length > libraryPageSize) && (
+        <div role="status" className="shelfResults">
+          {query &&
+            (matches.length
+              ? `${matches.length} of ${records.length} ${label}`
+              : `No matching ${label}`)}
+        </div>
+      )}
       <div className="tiles">
-        {records.slice(start, start + size).map(renderTile)}
+        {matches.slice(start, start + size).map(renderTile)}
       </div>
     </section>
   );
@@ -332,6 +381,24 @@ export default function Home({
   const { confirm, prompt } = useConfirmation();
   const dash = path === "dashboard",
     library = path === "library";
+  const content = useRef<HTMLElement>(null);
+  const deletedIndex = useRef<number | null>(null);
+  useEffect(() => {
+    const index = deletedIndex.current;
+    if (deleting || index === null) return;
+    deletedIndex.current = null;
+    // The dialog's original trigger is gone. Respect focus moved during sync.
+    if (
+      !library ||
+      document.activeElement !== document.body ||
+      !content.current
+    )
+      return;
+    const tiles = content.current.querySelectorAll<HTMLButtonElement>(
+      '[data-copies="false"] .tile',
+    );
+    (tiles[Math.min(index, tiles.length - 1)] ?? content.current).focus();
+  }, [deleting, library]);
   // Start the linked feed during HTML parsing. The normal same-origin
   // fetch consumes this response without persisting personal reviews.
   if (dash && m.handle && typeof window === "undefined")
@@ -532,9 +599,11 @@ export default function Home({
       ))}
     </section>
   );
-  function shelf(records: Tile[], copies = false) {
+  function shelf(records: Tile[], copies: boolean, query: string) {
     return (
       <ProjectShelf
+        query={query}
+        busy={busy}
         records={records}
         copies={copies}
         library={library}
@@ -555,12 +624,9 @@ export default function Home({
             )
           )
         }
-        renderTile={(item) => {
+        renderTile={(item, index) => {
           const { project: p, id } = item;
-          const name =
-            item.name ||
-            (p?.grid ? p.heading : p?.films[0].title) ||
-            "Untitled";
+          const name = projectName(item);
           const src =
             item.thumb ||
             (p && thumbnail(p.films[0].still || p.films[0].poster));
@@ -640,6 +706,7 @@ export default function Home({
                             modified: item.revision,
                           });
                         await del(draftKey(m.owner) + ":" + id);
+                        deletedIndex.current = index;
                         await refresh();
                       });
                       setDeleting(false);
@@ -659,7 +726,13 @@ export default function Home({
   return (
     <div className="frame privatePage">
       <Bar m={m} path={path} />
-      <main className="home" data-screen={path} data-collection={collection}>
+      <main
+        ref={content}
+        tabIndex={library ? -1 : undefined}
+        className="home"
+        data-screen={path}
+        data-collection={collection}
+      >
         <div className="homeTitle">
           <div>
             {dash && <p>Welcome, {m.display}</p>}
@@ -837,6 +910,7 @@ export default function Home({
           <Suspense fallback={null}>
             <ProjectShelves
               key={path}
+              library={library}
               projects={dash && loading ? initialProjects : undefined}
               items={items}
               saved={saved}

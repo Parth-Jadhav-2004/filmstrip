@@ -753,9 +753,17 @@ input[type="color"] {
   width: 44px;
   height: 44px;
 }
+.shelfPages button[aria-disabled="true"] {
+  opacity: 0.34;
+  cursor: default;
+}
 .shelfPages span {
   text-align: center;
   min-width: 92px;
+}
+.shelfResults:not(:empty) {
+  margin-bottom: 12px;
+  color: var(--muted);
 }
 .tiles {
   display: grid;

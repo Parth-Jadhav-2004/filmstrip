@@ -24,7 +24,7 @@ const bundle = await build({
       window.seed = ({drafts, projects}) => setMany([
         ...drafts.map(row => [draftKey(member.owner) + ":" + row.id, row]),
         ...projects.map(row => [projectPrefix(member.owner) + row.id, row])
-      ].map(([key, row]) => [key, {...row, project: { films: [{title: row.name}] }}]));
+      ].map(([key, {name, ...row}]) => [key, {...row, project: { films: [{title: name}] }}]));
     `,
   },
   jsx: "automatic",
@@ -39,7 +39,7 @@ const bundle = await build({
         builder.onResolve(
           {
             filter:
-              /^(@clerk\/nextjs|next\/link|next\/dynamic|\.\/(Studio|Monthly|Library|Source))$/,
+              /^(@clerk\/nextjs|next\/link|next\/dynamic|\.\/(Studio|Monthly|Poster|Source))$/,
           },
           ({ path }) => ({ path, namespace: "stub" }),
         );
@@ -76,7 +76,7 @@ try {
     [49, 1],
     [49, 1, true],
   ]) {
-    const width = rate > 1 || offline ? 390 : 1440;
+    const width = offline ? 320 : rate > 1 ? 390 : 1440;
     const page = await browser.newPage({ viewport: { width, height: 844 } });
     page.setDefaultTimeout(10000);
     const errors = [];
@@ -146,15 +146,47 @@ try {
     await cdp.send("Emulation.setCPUThrottlingRate", { rate: 1 });
     assert.equal(metrics.tiles, Math.min(24, count) * 2);
     const button = (name) => page.getByRole("button", { name, exact: true });
+    const search = page.getByRole("searchbox", {
+      name: "Search library by name",
+    });
     if (count <= 24) {
       assert.equal(await page.locator(".shelfPages").count(), 0);
+      assert.equal(await search.count(), 0);
     } else {
       if (offline) await page.getByText(/Cloud library unavailable/).waitFor();
+      assert(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+      const last = count - 1;
+      await button("Last page of drafts").press("Enter");
+      assert(
+        await button("Last page of drafts").evaluate(
+          (el) => el === document.activeElement,
+        ),
+      );
+      await search.fill("  dRaFT " + last + "  ");
+      await page.getByText("Draft " + last, { exact: true }).waitFor();
+      assert.equal(await page.locator(".work").count(), 1);
+      await page.getByText("No matching saved copies").waitFor();
+      await search.fill("copy " + last);
+      await page.getByText("Copy " + last, { exact: true }).waitFor();
+      await page.getByText("No matching drafts").waitFor();
+      await search.fill("not in this library");
+      assert.equal(await page.locator(".work").count(), 0);
+      await search.press("Escape");
+      await page.getByText("Draft 0", { exact: true }).waitFor();
+      await search.fill("Draft");
+      await button("Next page of drafts").press("Enter");
+      await page.getByText("Draft 24", { exact: true }).waitFor();
+      await search.clear();
+      await page.getByText("Draft 0", { exact: true }).waitFor();
       await button("Next page of drafts").press("Enter");
       await page.getByText("Draft 24", { exact: true }).waitFor();
       await button("Last page of saved copies").press("Space");
       await page.getByText("Copy " + (count - 1), { exact: true }).waitFor();
-      if (width === 390) {
+      if (width <= 390) {
         await button("Saved").click();
         assert.equal(
           await page.locator('[data-copies="false"]').isVisible(),
@@ -169,7 +201,6 @@ try {
       }
       await page.getByText("Draft 24", { exact: true }).waitFor();
       await button("Last page of drafts").press("Enter");
-      const last = count - 1;
       await page.keyboard.press("Tab");
       assert.equal(
         await page.locator(".tile:focus span").first().textContent(),
@@ -184,21 +215,51 @@ try {
         revision: offline ? undefined : data.drafts[last].modified,
       });
       if (count === 49) {
-        await button("Delete draft Draft 48").click();
-        await button("Delete draft").click();
+        await button("Delete draft Draft 48").press("Enter");
+        await button("Delete draft").press("Enter");
         await page.getByText("Draft 47", { exact: true }).waitFor();
+        await page
+          .locator(".tile:focus")
+          .getByText("Draft 24", { exact: true })
+          .waitFor();
         assert.equal(
           await page.locator('[data-copies="false"] .work').count(),
           24,
         );
         assert(await button("Last page of drafts").isDisabled());
+        if (!offline) {
+          // A later sync restores page three. Keep the user on page two.
+          data.drafts.push({
+            ...data.drafts.at(-1),
+            id: "restored",
+            name: "Restored",
+          });
+          await button("Manage projects").click();
+          await page
+            .getByRole("dialog")
+            .getByRole("button", { name: "Close" })
+            .click();
+          await page.getByText("Page 2 of 3", { exact: true }).waitFor();
+          await page.getByText("Draft 47", { exact: true }).waitFor();
+          await page.getByText("Copy 48", { exact: true }).waitFor();
+        }
       }
       await button("Previous page of drafts").click();
       await button("First page of saved copies").click();
       await page.getByText("Copy 0", { exact: true }).waitFor();
+      await button("Last page of drafts").press("Enter");
+      await button("Last page of saved copies").press("Enter");
       await page.evaluate(() => window.show("dashboard"));
       await page.locator('[data-screen="dashboard"]').waitFor();
-      assert.equal(await page.locator(".work").count(), 12);
+      assert.deepEqual(
+        await page
+          .locator(".work .tile > span:first-of-type")
+          .allTextContents(),
+        ["Draft", "Copy"].flatMap((name) =>
+          Array.from({ length: 6 }, (_, i) => name + " " + i),
+        ),
+      );
+      assert.equal(await search.count(), 0);
       assert.equal(await page.locator(".shelfPages").count(), 0);
       await page.evaluate(() => window.show("library"));
       await page.getByText("Draft 0", { exact: true }).waitFor();
