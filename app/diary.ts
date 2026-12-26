@@ -8,17 +8,28 @@ export async function api(path: string, signal?: AbortSignal) {
 const pickerLifetime = 120_000;
 export type PosterCache = {
   galleries: Map<string, { expires: number; posters: Promise<string[]> }>;
-  matches: WeakMap<Film, { expires: number; film: Film }>;
+  matches: WeakMap<Film, { expires: number; film: Promise<Film> }>;
 };
 // Keep enriched metadata local to the original watch. Only gallery URLs
 // can be shared across different watches of the same film.
 async function matchWatch(watch: Film, picker?: PosterCache) {
-  const hit = picker?.matches.get(watch);
+  if (!picker) return enrich(watch, true);
+  const hit = picker.matches.get(watch);
   if (hit && hit.expires > Date.now()) return hit.film;
-  const film = await enrich(watch, true);
-  if (picker && /^\d+$/.test(film.id))
-    picker.matches.set(watch, { expires: Date.now() + pickerLifetime, film });
-  return film;
+  const entry = {
+    expires: Date.now() + pickerLifetime,
+    film: enrich(watch, true),
+  };
+  picker.matches.set(watch, entry);
+  let film: Film | undefined;
+  try {
+    film = await entry.film;
+    return film;
+  } finally {
+    if (film && /^\d+$/.test(film.id))
+      entry.expires = Date.now() + pickerLifetime;
+    else if (picker.matches.get(watch) === entry) picker.matches.delete(watch);
+  }
 }
 async function posterChoices(cache: PosterCache["galleries"], path: string) {
   const hit = cache.get(path);

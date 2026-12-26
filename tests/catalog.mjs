@@ -251,7 +251,11 @@ try {
     return Response.json(url.includes("gallery=1") ? compact : match);
   };
   assert.equal(await loadGallery(unknown, choices), unknown);
-  const resolved = await loadGallery(unknown, choices);
+  const [resolved, concurrent] = await Promise.all([
+    loadGallery(unknown, choices),
+    loadGallery(unknown, choices),
+  ]);
+  assert.deepEqual(concurrent, resolved);
   assert.deepEqual(resolved.posters, ["original", "main", ...compact.posters]);
   assert.deepEqual(await loadGallery(unknown, choices), resolved);
   assert.equal(calls, 4);
