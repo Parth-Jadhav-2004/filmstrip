@@ -59,7 +59,9 @@ export async function saveDiary(
    ON CONFLICT(owner) DO UPDATE SET handle=excluded.handle,completed=excluded.completed`,
       args: [Date.now(), handle],
     });
-  if (statements.length) await db.batch(statements);
+  // A single upsert is already atomic. Keep chunks and sync markers together.
+  if (statements.length === 1) await db.execute(statements[0]);
+  else if (statements.length > 1) await db.batch(statements);
 }
 export async function readArchive(
   db: Database,
@@ -71,33 +73,41 @@ export async function readArchive(
   const args = [owner, user.toLowerCase()];
   const scope =
     "FROM diary_entries e JOIN diary_profiles p ON p.owner=e.owner AND lower(p.handle)=e.handle WHERE e.owner=? AND e.handle=?";
-  const available = await db.execute({
-    sql:
-      "SELECT DISTINCT substr(e.watched,1,7) AS month " +
-      scope +
-      " ORDER BY month DESC",
-    args,
+  // Choose the month from the same snapshot as its films. Only the month
+  // keys span the full archive, keeping the film lookup on the date index.
+  const { rows } = await db.execute({
+    sql: `WITH months AS (
+        SELECT DISTINCT substr(e.watched,1,7) AS month ${scope}
+      ), chosen AS (
+        SELECT COALESCE(NULLIF(?,''), MAX(CASE WHEN month=? THEN month END), MAX(month), '') AS month
+        FROM months
+      )
+      SELECT month,completed,film FROM (
+        SELECT month, CAST(NULL AS BIGINT) AS completed, NULL AS film,
+          NULL AS watched, NULL AS entry_key FROM months
+        UNION ALL
+        SELECT chosen.month, COALESCE(s.completed,0), NULL, NULL, NULL
+        FROM chosen LEFT JOIN diary_sync s ON s.owner=? AND s.handle=?
+        UNION ALL
+        SELECT NULL, NULL, e.film, e.watched, e.entry_key ${scope}
+          AND e.watched BETWEEN (SELECT month FROM chosen)||'-01'
+                            AND (SELECT month FROM chosen)||'-31'
+      ) archive ORDER BY month DESC, watched, entry_key`,
+    args: [...args, requested, preferred, ...args, ...args],
   });
-  const months = available.rows.map((row) => String(row.month));
-  const month =
-    requested || (months.includes(preferred) ? preferred : months[0]) || "";
-  const records = await db.execute({
-    sql:
-      "SELECT e.film " +
-      scope +
-      " AND e.watched>=? AND e.watched<=? ORDER BY e.watched,e.entry_key",
-    args: [...args, month + "-01", month + "-31"],
-  });
-  const status = await db.execute({
-    sql: "SELECT completed FROM diary_sync WHERE owner=? AND handle=?",
-    args,
-  });
-  return {
-    films: records.rows.map((row) => JSON.parse(String(row.film)) as Film),
-    months,
-    month,
-    lastDaily: Number(status.rows[0]?.completed || 0),
-  };
+  const months: string[] = [];
+  const films: Film[] = [];
+  let month = "",
+    lastDaily = 0;
+  for (const row of rows) {
+    if (row.completed !== null) {
+      // The chosen row is present even without entries or a completed sync.
+      month = String(row.month);
+      lastDaily = Number(row.completed);
+    } else if (row.film !== null) films.push(JSON.parse(String(row.film)));
+    else months.push(String(row.month));
+  }
+  return { films, months, month, lastDaily };
 }
 
 export async function syncBatch(after: string) {
@@ -112,9 +122,9 @@ export async function syncBatch(after: string) {
   const users = due.rows.slice(0, batchSize).map((r) => String(r.username));
   const results = await Promise.allSettled(
     users.map(async (user) => {
-      const feed = await publicFeed(user);
-      if (!feed.ok) throw Error("Diary unavailable");
-      await saveDiary(db, user, diaryEntries(await feed.json()));
+      const feed = await publicFeed(user, "archive");
+      if (!Array.isArray(feed)) throw Error("Diary unavailable");
+      await saveDiary(db, user, diaryEntries(feed));
     }),
   );
   return {

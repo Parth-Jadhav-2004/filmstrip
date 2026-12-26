@@ -49,6 +49,8 @@ export function Source({
     [period, periodSet] = useState(""),
     [csv, csvSet] = useState(false),
     seq = useRef(0);
+  // Editing the title cancels the active request and clears busy.
+  const canSubmit = !!q.trim() && (diary || !busy);
   const input = useRef<HTMLInputElement>(null);
   const activeSearch = useRef<AbortController | null>(null);
   const searchTimer = useRef<ReturnType<typeof setTimeout> | undefined>(
@@ -231,7 +233,7 @@ export function Source({
               className="searchForm"
               onSubmit={(e) => {
                 e.preventDefault();
-                if (q.trim()) search(q);
+                if (canSubmit) search(q);
               }}
             >
               <TextInput
@@ -254,7 +256,7 @@ export function Source({
                   setBusy(false);
                 }}
               />
-              <Button type="submit" className="primary" disabled={!q.trim()}>
+              <Button type="submit" className="primary" disabled={!canSubmit}>
                 {diary ? "Import" : <Search aria-label="Search" />}
               </Button>
             </Box>

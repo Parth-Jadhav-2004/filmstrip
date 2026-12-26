@@ -22,7 +22,7 @@ import {
 } from "lucide-react";
 import { Modal, UploadButton } from "./controls";
 
-import { loadGallery } from "./diary";
+import { loadGallery, type PosterCache } from "./diary";
 import {
   adjacent,
   monthName,
@@ -56,11 +56,13 @@ export default function Monthly({
   defaultCredit,
   handle,
   initial,
+  pending,
   close,
 }: {
   defaultCredit?: string;
   handle: string;
   initial?: MonthLog;
+  pending?: () => Promise<MonthLog> | undefined;
   close: () => void;
 }) {
   const [user, setUser] = useState(handle),
@@ -69,7 +71,10 @@ export default function Monthly({
   const [request, fetchMonth] = useState<{
     user: string;
     month: string;
-  } | null>(() => (handle && !initial ? { user: handle, month: "" } : null));
+    pending?: typeof pending;
+  } | null>(() =>
+    handle && !initial ? { user: handle, month: "", pending } : null,
+  );
   const [colors, setColors] = useState(defaultColors);
   const [options, setOptions] = useState<string[]>([]);
   const [visited, visit] = useState<string[]>([]);
@@ -118,6 +123,10 @@ export default function Monthly({
   const link = useRef<HTMLAnchorElement>(null),
     seq = useRef(0);
   const cache = useRef(new Map<string, Promise<Artwork>>());
+  const picker = useRef<PosterCache>({
+    galleries: new Map(),
+    matches: new WeakMap(),
+  });
   const months = useMemo(() => {
     const values = new Set([month, ...(log?.months || []), ...visited]);
     for (let i = 0; i < 24; i++) {
@@ -151,7 +160,7 @@ export default function Monthly({
     setOptions([]);
     if (!editing) return;
     let ignore = false;
-    loadGallery(editing)
+    loadGallery(editing, picker.current)
       .catch(() => editing)
       .then((f) => {
         if (!ignore)
@@ -220,7 +229,11 @@ export default function Monthly({
     if (!request) return;
     const controller = new AbortController();
     fail("");
-    monthLog(request.user, request.month, controller.signal)
+    // Studio owns the suggestion. Closing the modal only stops our listener.
+    const load =
+      request.pending?.() ??
+      monthLog(request.user, request.month, controller.signal);
+    load
       .then((result) => {
         if (controller.signal.aborted) return;
         setImages(undefined);

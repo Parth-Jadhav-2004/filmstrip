@@ -45,7 +45,8 @@ try {
     "2025-05": 35,
     "2025-06": 42,
   };
-  await page.route("**/api/monthly?*", (r) => {
+  const suggestion = Promise.withResolvers();
+  await page.route("**/api/monthly?*", async (r) => {
     const q = new URL(r.request().url()).searchParams;
     const month = q.get("month") || "2025-06";
     queries.push([q.get("user"), q.get("month")]);
@@ -61,6 +62,7 @@ try {
         },
       });
     }
+    await suggestion.promise;
     const films =
       month === "2024-12"
         ? [{ ...film(month, 0), title: "Missing", poster: "", id: "" }]
@@ -102,8 +104,17 @@ try {
   username = "sample";
   await call(page, { action: "letterboxd", letterboxd: username });
   mode = "api";
+  const before = queries.length;
+  const started = page.waitForRequest("**/api/monthly?*");
   await page.reload();
   await click("Film");
+  await started;
+  await click("Monthly Story");
+  await dialog.getByText("Loading diary…").waitFor();
+  suggestion.resolve();
+  await preview.waitFor();
+  assert.equal(queries.length, before + 1);
+  await click("Close");
   await page.getByText("Suggested story").waitFor();
   assert.deepEqual(queries.at(-1), ["sample", ""]);
   const count = queries.length;

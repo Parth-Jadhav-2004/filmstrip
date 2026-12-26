@@ -3,8 +3,27 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { POST as sync } from "../app/api/diary/sync/route.ts";
 import { GET as monthly } from "../app/api/monthly/route.ts";
+import { readArchive, saveDiary } from "../app/api/diary/archive.ts";
 
 export async function testArchive(db, call, identity) {
+  async function archive(requested, preferred = "2025-12") {
+    let reads = 0;
+    const counted = {
+      execute(statement) {
+        reads++;
+        return db.execute(statement);
+      },
+    };
+    const result = await readArchive(
+      counted,
+      "clerk/user_sample",
+      "Cinema",
+      requested,
+      preferred,
+    );
+    assert.equal(reads, 1);
+    return result;
+  }
   const originalFetch = globalThis.fetch;
   const token = randomUUID();
   process.env.DIARY_SYNC_SECRET = token;
@@ -45,6 +64,18 @@ export async function testArchive(db, call, identity) {
   try {
     assert.equal((await sync(new Request(endpoint))).status, 401);
     assert.equal(feeds, 0);
+    assert.deepEqual(await archive(""), {
+      films: [],
+      months: [],
+      month: "",
+      lastDaily: 0,
+    });
+    await saveDiary(db, "Cinema", []);
+    const empty = await archive("");
+    assert.equal(empty.month, "");
+    assert.deepEqual(empty.films, []);
+    assert(empty.lastDaily > 0);
+    await db.execute({ sql: "UPDATE diary_sync SET completed=0", args: [] });
     rows = [film(1, "2025-12-29"), film(2, "2025-12-29"), film(3, "")];
     identity.signOut();
     assert.deepEqual(await run(), { next: null, failed: 0, processed: 1 });
@@ -74,6 +105,16 @@ export async function testArchive(db, call, identity) {
     assert(log.films.every((x) => !x.review));
     assert(log.lastDaily > 0);
     assert.deepEqual(log.months, ["2026-01", "2025-12"]);
+    assert.deepEqual((await archive("")).films, log.films);
+    const latest = await archive("", "2024-01");
+    assert.equal(latest.month, "2026-01");
+    assert.equal(latest.films.length, 1);
+    assert.deepEqual(await archive("2026-01"), latest);
+    const missing = await archive("2024-01");
+    assert.equal(missing.month, "2024-01");
+    assert.deepEqual(missing.films, []);
+    assert.deepEqual(missing.months, log.months);
+    assert.equal(missing.lastDaily, log.lastDaily);
     assert.equal((await get("other")).source, "feed");
     assert.equal((await get("cinema", "month=2026-01")).films.length, 1);
     offline = true;

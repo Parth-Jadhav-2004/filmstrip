@@ -2,46 +2,61 @@ import { database, amplify, type Database } from "../library/database";
 import { day, periods } from "./usage";
 import { rate } from "../catalog/cache";
 
-export async function live(db: Database, now: number) {
+async function readUsage(
+  db: Database,
+  now: number,
+  start?: ReturnType<typeof periods>,
+) {
   // Only completed seconds. Catalogue counters are persisted when the request finishes.
   const end = Math.floor(now / 1000) * 1000;
-  const rows = await db.execute({
-    sql: "SELECT bucket,total FROM admin_usage WHERE metric='live' AND bucket>=? AND bucket<?",
-    args: [end - 60000, end],
-  });
+  const live =
+    "FROM admin_usage WHERE metric='live' AND bucket>=? AND bucket<?";
+  const args = [end - 60000, end];
+  // Keep the two indexed ranges separate even at midnight, when buckets overlap.
+  const { rows } = await db.execute(
+    start
+      ? {
+          sql: `SELECT bucket,NULL AS metric,total ${live}
+            UNION ALL SELECT bucket,metric,total FROM admin_usage
+            WHERE bucket>=? AND metric<>'live' AND bucket<=?`,
+          args: [...args, Math.min(start.month, start.week), start.today],
+        }
+      : { sql: `SELECT bucket,total ${live}`, args },
+  );
   const series = Array<number>(60).fill(0);
-  for (const row of rows.rows)
-    series[(Number(row.bucket) - end) / 1000 + 60] = Number(row.total);
-  return { now, end, series, rate };
+  const daily = [];
+  for (const row of rows) {
+    if (row.metric != null) daily.push(row);
+    else series[(Number(row.bucket) - end) / 1000 + 60] = Number(row.total);
+  }
+  return { live: { now, end, series, rate }, daily };
 }
 
-export async function overview(db: Database, now: number, postgres = amplify) {
+export async function report(quick: boolean) {
+  const db = await database();
+  const now = Date.now();
+  if (quick)
+    return { live: (await readUsage(db, now)).live, summary: undefined };
   const start = periods(now);
   const utc = Math.floor(now / day) * day;
-  const [usage, accounts, sync, size] = await Promise.all([
-    db.execute({
-      sql: "SELECT bucket,metric,total FROM admin_usage WHERE bucket>=? AND metric<>'live' AND bucket<=?",
-      args: [Math.min(start.month, start.week), start.today],
-    }),
+  const [{ live, daily }, stats, size] = await Promise.all([
+    readUsage(db, now, start),
     db.execute({
       sql: `SELECT
       (SELECT count(*) FROM clerk_identities) AS registered,
       (SELECT count(*) FROM admin_activity WHERE last_day=?) AS active,
       (SELECT count(*) FROM projects) AS projects,
-      (SELECT count(*) FROM diary_entries) AS entries`,
-      args: [start.today],
-    }),
-    db.execute({
-      sql: `SELECT count(*) AS linked,
+      (SELECT count(*) FROM diary_entries) AS entries,
+      count(*) AS linked,
       count(CASE WHEN s.completed>=? THEN 1 END) AS done, max(s.completed) AS latest,
       (SELECT checked FROM admin_sync WHERE id=1) AS checked,
       (SELECT failed FROM admin_sync WHERE id=1) AS failed
       FROM diary_profiles p LEFT JOIN diary_sync s ON p.owner=s.owner AND lower(p.handle)=s.handle WHERE p.handle<>''`,
-      args: [utc],
+      args: [start.today, utc],
     }),
     db
       .execute({
-        sql: postgres
+        sql: amplify
           ? "SELECT pg_database_size(current_database()) AS bytes"
           : "SELECT page_count*page_size AS bytes FROM pragma_page_count(),pragma_page_size()",
         args: [],
@@ -50,7 +65,7 @@ export async function overview(db: Database, now: number, postgres = amplify) {
   ]);
   function totals(since: number) {
     const counts: Record<string, number> = {};
-    for (const r of usage.rows) {
+    for (const r of daily) {
       const name = String(r.metric);
       if (Number(r.bucket) >= since)
         counts[name] = (counts[name] || 0) + Number(r.total);
@@ -82,17 +97,16 @@ export async function overview(db: Database, now: number, postgres = amplify) {
       throttled: counts["429"] || 0,
     };
   }
-  const a = accounts.rows[0],
-    s = sync.rows[0];
-  return {
+  const s = stats.rows[0];
+  const summary = {
     at: now,
     today: totals(start.today),
     week: totals(start.week),
     month: totals(start.month),
-    registered: Number(a.registered),
-    active: Number(a.active),
-    projects: Number(a.projects),
-    entries: Number(a.entries),
+    registered: Number(s.registered),
+    active: Number(s.active),
+    projects: Number(s.projects),
+    entries: Number(s.entries),
     bytes: size?.rows[0]?.bytes == null ? null : Number(size.rows[0].bytes),
     sync: {
       linked: Number(s.linked),
@@ -102,14 +116,6 @@ export async function overview(db: Database, now: number, postgres = amplify) {
       failed: Number(s.failed || 0),
     },
   };
-}
-
-export async function report(quick: boolean) {
-  const db = await database();
-  const now = Date.now();
-  return {
-    live: await live(db, now),
-    summary: quick ? undefined : await overview(db, now),
-  };
+  return { live, summary };
 }
 export type Snapshot = Awaited<ReturnType<typeof report>>;
