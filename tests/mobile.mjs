@@ -392,6 +392,25 @@ try {
   await page.getByRole("button", { name: "Open latest draft" }).waitFor();
   await click("Drafts");
   await page.getByText("Continue editing").waitFor();
+  await page.goto(base + "/editor");
+  await page.locator("canvas").first().waitFor();
+  await click("Project options");
+  await page.evaluate(() => {
+    window.copyScans = 0;
+    const keys = IDBObjectStore.prototype.getAllKeys;
+    IDBObjectStore.prototype.getAllKeys = function (...args) {
+      if (this.name === "keyval") window.copyScans++;
+      return keys.apply(this, args);
+    };
+  });
+  await click("Save a copy");
+  await dialog.getByLabel("Copy name").fill("Mobile test copy");
+  await click("Save copy");
+  await dialog.getByText("Saved to cloud").waitFor();
+  assert.equal(await page.evaluate(() => window.copyScans), 0);
+  await click("Manage saved copies");
+  await action("Mobile test copy").waitFor();
+  assert.equal(await page.evaluate(() => window.copyScans), 1);
   assert.deepEqual(errors, []);
   console.log("Mobile live canvas, rail, keyboard, studio and library passed");
 } finally {
