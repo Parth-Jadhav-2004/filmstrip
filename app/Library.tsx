@@ -145,7 +145,11 @@ export function Library({
     reload().catch(() => say("Local storage unavailable"));
   }, []);
   async function refresh() {
-    const info: Account = await requestLibrary();
+    const info: Account = await requestLibrary({
+      action: "list",
+      owner,
+      copiesOnly: true,
+    });
 
     setAccount(info);
   }

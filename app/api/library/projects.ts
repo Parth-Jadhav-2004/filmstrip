@@ -1,16 +1,22 @@
 import { database } from "./database";
 
-export async function listProjects(owner: string, recent = false) {
+export async function listProjects(
+  owner: string,
+  view: "all" | "recent" | "copies" = "all",
+) {
   const db = await database();
   // A seventh row in either group indicates that Library needs a full read.
   // Keep the result bounded even for accounts with thousands of projects.
-  const sql = recent
-    ? `SELECT id,name,modified FROM (
+  const sql =
+    view === "recent"
+      ? `SELECT id,name,modified FROM (
          SELECT id,name,modified,ROW_NUMBER() OVER (
            PARTITION BY id LIKE 'draft:%' ORDER BY modified DESC,id
          ) AS position FROM projects WHERE owner=?
        ) ranked WHERE position <= 7 ORDER BY modified DESC,id`
-    : "SELECT id,name,modified FROM projects WHERE owner=? ORDER BY modified DESC,id";
+      : `SELECT id,name,modified FROM projects WHERE owner=?
+         ${view === "copies" ? "AND substr(id,1,6)<>'draft:'" : ""}
+         ORDER BY modified DESC,id`;
   const records = (
     await db.execute({
       sql,
@@ -33,7 +39,7 @@ export async function listProjects(owner: string, recent = false) {
 // still recover via the normal library request after hydration.
 export async function recentProjects(owner: string) {
   try {
-    const { projects, drafts } = await listProjects(owner, true);
+    const { projects, drafts } = await listProjects(owner, "recent");
     return {
       projects: projects.slice(0, 6),
       drafts: drafts.slice(0, 6),
