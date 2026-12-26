@@ -124,17 +124,27 @@ async function handle(req: NextRequest) {
     return fail("Invalid project.");
   const storageId = data.draft === true ? "draft:" + id : id;
   if (action === "pull") {
+    const ifRevision =
+      data.draft === true &&
+      data.withRevision === true &&
+      Number.isSafeInteger(data.ifRevision) &&
+      data.ifRevision > 0
+        ? data.ifRevision
+        : null;
+    // Check the revision and read any changed body in the same snapshot.
     const row = (
       await db.execute({
-        sql: "SELECT body,modified FROM projects WHERE owner=? AND id=?",
-        args: [owner, storageId],
+        sql: `SELECT CASE WHEN modified=? THEN NULL ELSE body END AS body,modified
+          FROM projects WHERE owner=? AND id=?`,
+        args: [ifRevision, owner, storageId],
       })
     ).rows[0];
     if (!row) return fail("Project missing.", 404);
+    const revision = Number(row.modified);
+    if (revision === ifRevision)
+      return NextResponse.json({ unchanged: true, revision });
     const item = JSON.parse(String(row.body));
-    return NextResponse.json(
-      data.withRevision ? { item, revision: Number(row.modified) } : item,
-    );
+    return NextResponse.json(data.withRevision ? { item, revision } : item);
   }
   if (action === "remove") {
     const res = await db.execute({
