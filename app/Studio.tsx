@@ -604,6 +604,10 @@ export default function Studio({
     out = resolution(size[0], size[1], video ? "0" : edge);
   const handle = member.handle;
   const [suggestion, recommend] = useState<MonthLog>();
+  const pendingStory = useRef<{
+    user: string;
+    promise: Promise<MonthLog>;
+  } | null>(null);
   useEffect(() => {
     recommend(undefined);
     if (!handle) return;
@@ -612,17 +616,24 @@ export default function Studio({
     function refresh() {
       if (Date.now() - checked < 5 * 60_000) return;
       checked = Date.now();
-      monthLog(handle, "", controller.signal)
+      const promise = monthLog(handle, "", controller.signal);
+      pendingStory.current = { user: handle, promise };
+      promise
         .then((log) => {
           if (!controller.signal.aborted)
             recommend(log.films.length ? log : undefined);
         })
-        .catch(() => {}); // Opening Monthly Story provides a retry and error details.
+        .catch(() => {}) // A later open can retry.
+        .finally(() => {
+          if (pendingStory.current?.promise === promise)
+            pendingStory.current = null;
+        });
     }
     refresh();
     window.addEventListener("focus", refresh);
     return () => {
       controller.abort();
+      pendingStory.current = null;
       window.removeEventListener("focus", refresh);
     };
   }, [handle]);
@@ -1985,6 +1996,11 @@ export default function Studio({
           key={handle}
           handle={handle}
           initial={recommended}
+          pending={() =>
+            pendingStory.current?.user === handle
+              ? pendingStory.current.promise
+              : undefined
+          }
           close={close}
         />
       )}
