@@ -59,9 +59,8 @@ try {
   };
   async function preview() {
     await click("Preview");
-    const img = page.locator("img.large");
-    await img.evaluate((el) => el.decode());
-    const fits = await img.evaluate((el) => {
+    const preview = page.getByRole("img", { name: "Full poster preview" });
+    const fits = await preview.evaluate((el) => {
       const body = el.closest(".dialog-body"),
         bounds = body.getBoundingClientRect(),
         rect = el.getBoundingClientRect();

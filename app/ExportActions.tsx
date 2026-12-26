@@ -5,6 +5,7 @@ import type Konva from "konva";
 import { Download, Share } from "lucide-react";
 import { ToolButton as Button } from "./ui/editor";
 import { motion, still } from "./export";
+import type { Project } from "./model";
 
 function acceptsFile(file: File) {
   try {
@@ -40,6 +41,7 @@ async function encode(
 
 export function ExportActions({
   stage,
+  project,
   title,
   ratio,
   format,
@@ -52,6 +54,7 @@ export function ExportActions({
   say,
 }: {
   stage: RefObject<Konva.Stage | null>;
+  project: Project;
   title: string;
   ratio: string;
   format: string;
@@ -75,8 +78,6 @@ export function ExportActions({
     typeof navigator.share === "function" &&
     typeof navigator.canShare === "function";
   const prepareImage = mobile && !video && canShare;
-  const [output, setOutput] = useState<{ file: File; effect: string }>();
-  const ready = output?.effect === effect ? output.file : undefined;
   const [error, fail] = useState("");
   const [attempt, retry] = useState(0);
   const [preparingVideo, setPreparingVideo] = useState(false);
@@ -99,7 +100,15 @@ export function ExportActions({
       });
       return pending;
     };
-  }, [stage, video, effect, format, edge, name]);
+  }, [stage, project, video, effect, format, edge, name]);
+
+  // A late credit or artwork update invalidates both the pending encode and
+  // a file prepared for the previous poster, even when the filename is unchanged.
+  const [output, setOutput] = useState<{
+    file: File;
+    source: typeof getFile;
+  }>();
+  const ready = output?.source === getFile ? output.file : undefined;
 
   // Web Share needs an active tap. Encode before the tap, and discard any
   // in-flight result when the dialog closes or the format/size key changes.
@@ -111,7 +120,7 @@ export function ExportActions({
       async () => {
         try {
           const file = await getFile();
-          if (!cancelled) setOutput({ file, effect });
+          if (!cancelled) setOutput({ file, source: getFile });
         } catch {
           if (!cancelled)
             fail(
@@ -125,7 +134,7 @@ export function ExportActions({
       cancelled = true;
       clearTimeout(timer);
     };
-  }, [prepareImage, getFile, edge, effect, attempt]);
+  }, [prepareImage, getFile, edge, attempt]);
 
   const preparing = prepareImage && !ready && !error;
   const prepareVideo = mobile && video && canShare && !ready;
@@ -141,7 +150,7 @@ export function ExportActions({
     try {
       // A fresh tap must reach navigator.share synchronously on mobile.
       const file = ready ?? (await getFile());
-      if (!ready) setOutput({ file, effect });
+      if (!ready) setOutput({ file, source: getFile });
       if (action === "prepare") {
         if (!acceptsFile(file))
           fail("Your browser can’t share WebM. Download the video instead.");

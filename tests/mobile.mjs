@@ -77,11 +77,11 @@ try {
     }
     if (width === 320) {
       await click("Preview");
-      await page.getByAltText("Full poster preview").waitFor();
+      await page.getByRole("img", { name: "Full poster preview" }).waitFor();
       await click("Close");
       await click("Project options");
       await click("Preview");
-      await page.getByAltText("Full poster preview").waitFor();
+      await page.getByRole("img", { name: "Full poster preview" }).waitFor();
       await click("Close");
     }
     await click("Look");
@@ -212,10 +212,11 @@ try {
   await click("Done");
   const dialog = page.getByRole("dialog");
   await page.evaluate(() => {
-    const original = HTMLCanvasElement.prototype.toDataURL;
-    HTMLCanvasElement.prototype.toDataURL = function () {
-      HTMLCanvasElement.prototype.toDataURL = original;
-      return "data:,";
+    const layer = window.Konva.stages[0].getLayers()[0];
+    const original = layer.toCanvas;
+    layer.toCanvas = function () {
+      layer.toCanvas = original;
+      throw Error("Snapshot failed");
     };
   });
   await click("Export");
@@ -253,7 +254,7 @@ try {
   const editorUrl = page.url();
   await click("Export");
   await click("Full preview");
-  await dialog.getByAltText("Full poster preview").waitFor();
+  await dialog.getByRole("img", { name: "Full poster preview" }).waitFor();
   await dialog.getByRole("button", { name: "Export", exact: true }).tap();
   const share = action("Save or share");
   await share.waitFor();

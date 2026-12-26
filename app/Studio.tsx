@@ -24,7 +24,7 @@ import { Library } from "./Library";
 import { resolution } from "./export";
 import { ExportActions } from "./ExportActions";
 import Poster from "./Poster";
-import { useEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useRef, useState } from "react";
 import type Konva from "konva";
 import { Util } from "konva/lib/Util";
 import { get, set } from "idb-keyval";
@@ -196,6 +196,9 @@ function Rating({
     </Box>
   );
 }
+// Opening a dialog must not redraw the high-DPI editor behind it.
+const EditorPoster = memo(Poster);
+
 function Workspace({
   active,
   select,
@@ -332,7 +335,7 @@ function Workspace({
               height: h,
             }}
           >
-            <Poster
+            <EditorPoster
               canvasScale={scale}
               active={active}
               select={select}
@@ -425,7 +428,7 @@ export default function Studio({
     >({}),
     [name, setName] = useState("");
   const stage = useRef<Konva.Stage>(null),
-    [src, snapshot] = useState(""),
+    [previewFailed, setPreviewFailed] = useState(false),
     [format, fileType] = useState("png"),
     [edge, setEdge] = useState("0"),
     [effect, setEffect] = useState("Light sweep"),
@@ -817,14 +820,17 @@ export default function Studio({
     const id = setTimeout(() => say(""), 3000);
     return () => clearTimeout(id);
   }, [toast]);
-  function change(v: Partial<Project>, merge = false) {
-    if (!merge || Date.now() - last.current > 450) {
-      past.current = [...past.current.slice(-39), p];
-    }
-    last.current = merge ? Date.now() : 0;
-    future.current = [];
-    update({ ...p, ...v });
-  }
+  const change = useCallback(
+    (v: Partial<Project>, merge = false) => {
+      if (!merge || Date.now() - last.current > 450) {
+        past.current = [...past.current.slice(-39), p];
+      }
+      last.current = merge ? Date.now() : 0;
+      future.current = [];
+      update({ ...p, ...v });
+    },
+    [p],
+  );
   function history(redo = false) {
     const a = redo ? future : past,
       b = redo ? past : future,
@@ -857,8 +863,11 @@ export default function Studio({
     document.addEventListener("keydown", keys);
     return () => document.removeEventListener("keydown", keys);
   });
-  const patch = (v: Partial<Style>, merge = false) =>
-    change({ style: { ...s, ...v } }, merge);
+  const patch = useCallback(
+    (v: Partial<Style>, merge = false) =>
+      change({ style: { ...s, ...v } }, merge),
+    [change, s],
+  );
   const film = (v: Partial<Film>, merge = false) =>
     change(
       {
@@ -904,19 +913,37 @@ export default function Studio({
     }
     close();
   }
+  const loadingArtwork = artworkNote.startsWith("Loading");
+  // Late catalog details can update the project while the dialog is open.
+  // Refresh after Konva commits the new layer, including any decoded artwork.
+  const paintPreview = useCallback(
+    (canvas: HTMLCanvasElement | null) => {
+      if (!canvas) return;
+      let image: HTMLCanvasElement | undefined;
+      try {
+        image = stage.current?.getLayers()[0]?.toCanvas({ pixelRatio: 1 });
+        if (!image?.width || !image.height) throw Error("Empty preview");
+        canvas.width = image.width;
+        canvas.height = image.height;
+        const context = canvas.getContext("2d");
+        if (!context || context.isContextLost?.()) throw Error("No canvas");
+        context.drawImage(image, 0, 0);
+        return () => Util.releaseCanvas(canvas);
+      } catch {
+        Util.releaseCanvas(canvas);
+        setPreviewFailed(true);
+      } finally {
+        if (image) Util.releaseCanvas(image);
+      }
+    },
+    [p],
+  );
   function preview(target: "preview" | "export") {
-    if (!stage.current || artworkNote.startsWith("Loading"))
+    if (!stage.current || loadingArtwork)
       return say("Please wait for the artwork.");
     if (target === "export" && p.grid && p.films.some((f) => !f.title))
       return say("Choose a film for each slot before exporting.");
-    try {
-      stage.current.draw();
-      const url = stage.current.getLayers()[0].toDataURL({ pixelRatio: 1 });
-      if (!url || url === "data:,") throw Error("Empty preview");
-      snapshot(url);
-    } catch {
-      snapshot("");
-    }
+    setPreviewFailed(false);
     open(target);
   }
   function applyArt(key: Media, url: string, upload = false) {
@@ -1125,6 +1152,14 @@ export default function Studio({
       </Box>
     );
   if (!ready) return <Box className="boot">Filmstrip</Box>;
+  const exportPreview = (
+    <canvas
+      ref={paintPreview}
+      className="exportPic"
+      role="img"
+      aria-label="Export preview"
+    />
+  );
   const diaryActions = tab === "Film" && (
     <>
       <Button className="import action" onClick={() => open("import")}>
@@ -2052,25 +2087,37 @@ export default function Studio({
           {gallery(true)}
         </Modal>
       )}
-      {(modal === "preview" || modal === "export") && !src && (
-        <Modal title="Preview unavailable" close={close}>
-          <Text role="alert">
-            Couldn’t prepare this poster. Retry or choose different artwork.
-          </Text>
-          <Button className="primary" onClick={() => preview(modal)}>
-            Retry
-          </Button>
+      {(modal === "preview" || modal === "export") && loadingArtwork && (
+        <Modal title="Loading artwork" close={close}>
+          <Text role="status">{artworkNote}</Text>
         </Modal>
       )}
-      {modal === "preview" && src && (
+      {(modal === "preview" || modal === "export") &&
+        !loadingArtwork &&
+        previewFailed && (
+          <Modal title="Preview unavailable" close={close}>
+            <Text role="alert">
+              Couldn’t prepare this poster. Retry or choose different artwork.
+            </Text>
+            <Button className="primary" onClick={() => preview(modal)}>
+              Retry
+            </Button>
+          </Modal>
+        )}
+      {modal === "preview" && !loadingArtwork && !previewFailed && (
         <Modal title="Preview" close={close}>
-          <Image className="large" src={src} alt="Full poster preview" />
+          <canvas
+            ref={paintPreview}
+            className="large"
+            role="img"
+            aria-label="Full poster preview"
+          />
           <Button className="primary" onClick={() => preview("export")}>
             <Download /> Export
           </Button>
         </Modal>
       )}
-      {modal === "export" && src && (
+      {modal === "export" && !loadingArtwork && !previewFailed && (
         <Modal
           title="Export poster"
           close={() => {
@@ -2080,7 +2127,7 @@ export default function Studio({
           {mobile ? (
             <>
               <div className="exportSummary">
-                <Image className="exportPic" src={src} alt="Export preview" />
+                {exportPreview}
                 <div>
                   <strong>{p.grid ? p.heading : m.title}</strong>
                   <Text className="hint exportSize" aria-live="polite">
@@ -2099,7 +2146,7 @@ export default function Studio({
             </>
           ) : (
             <>
-              <Image className="exportPic" src={src} alt="Export preview" />
+              {exportPreview}
               <Text className="hint exportSize">
                 {out.width} × {out.height} px · {size[2]} {note}
               </Text>
@@ -2165,6 +2212,7 @@ export default function Studio({
           <ExportActions
             key={format + edge + effect}
             stage={stage}
+            project={p}
             title={p.grid ? p.heading : m.title}
             ratio={size[2]}
             format={format}
