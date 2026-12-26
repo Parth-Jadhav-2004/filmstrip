@@ -242,7 +242,7 @@ type Props = {
   onState: (v: string) => void;
 };
 export default function Poster({
-  canvasScale = 1,
+  canvasScale,
   project: p,
   stageRef,
   active,
@@ -568,6 +568,35 @@ export default function Poster({
     tr.nodes(node && node.isVisible() && !parts[active]?.locked ? [node] : []);
     tr.forceUpdate();
   }, [active, p, loaded, stageRef]);
+  const showOverlay = !!active || guides.length > 0;
+  useLayoutEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || canvasScale === undefined || canvasScale <= 0) return;
+    // Studio scales the stage with CSS. Resize only the live scene bitmaps,
+    // keeping hit tests and offscreen exports in poster coordinates.
+    let resolution: MediaQueryList;
+    const fitScene = () => {
+      const dpr = window.devicePixelRatio;
+      const ratio = canvasScale * dpr;
+      for (const layer of stage.getLayers()) {
+        const canvas = layer.getCanvas();
+        if (canvas.getPixelRatio() === ratio) continue;
+        canvas.setPixelRatio(ratio);
+        // Resizing clears the bitmap. Repaint before the next pinch frame.
+        layer.draw();
+      }
+      // A monitor change can alter DPR without resizing the workspace.
+      resolution?.removeEventListener("change", fitScene);
+      resolution = matchMedia(`(resolution: ${dpr}dppx)`);
+      resolution.addEventListener("change", fitScene);
+    };
+    fitScene();
+    window.addEventListener("resize", fitScene);
+    return () => {
+      window.removeEventListener("resize", fitScene);
+      resolution.removeEventListener("change", fitScene);
+    };
+  }, [canvasScale, showOverlay, stageRef]);
   function layer(id: Part, x = 0, y = 0) {
     const settings = parts[id] || {};
     const scale = settings.scale || 1;
@@ -1127,7 +1156,7 @@ export default function Poster({
           </Group>
         )}
       </Layer>
-      {(active || guides.length > 0) && (
+      {showOverlay && (
         <Layer>
           {guides.map(
             (n, i) =>
@@ -1154,11 +1183,11 @@ export default function Poster({
               ]}
               borderStroke="#ffc857"
               borderStrokeWidth={3}
-              anchorSize={Math.max(24, 12 / canvasScale)}
+              anchorSize={Math.max(24, 12 / (canvasScale ?? 1))}
               anchorStyleFunc={(anchor) => {
                 // The editor scales the Konva stage with CSS. Keep the corner
                 // touch area usable even when the artwork is scaled down.
-                anchor.hitStrokeWidth(24 / canvasScale);
+                anchor.hitStrokeWidth(24 / (canvasScale ?? 1));
               }}
               anchorStroke="#ffc857"
               anchorCornerRadius={6}
