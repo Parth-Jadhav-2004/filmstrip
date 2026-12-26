@@ -15,7 +15,10 @@ export async function GET(request: Request) {
       url.password
     )
       return new Response(null, { status: 400 });
-    const signal = AbortSignal.timeout(12000);
+    const signal = AbortSignal.any([
+      request.signal,
+      AbortSignal.timeout(12000),
+    ]);
     let r = await fetch(url, { redirect: "manual", signal });
     // Newer catalog images are served by MetaHub's live image host.
     if (r.status === 307 && url.hostname === "images.metahub.space") {
