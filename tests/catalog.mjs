@@ -63,6 +63,28 @@ try {
   );
   assert(same.every((value) => value === "ok"));
   assert.equal(count, 1);
+  // A failed refresh leaves a cooldown. Return stale data only within 24 hours.
+  let cachedRow;
+  const inspect = createCatalog(async () => ({
+    async execute(statement) {
+      const result = await store.execute(statement);
+      cachedRow = result.rows[0];
+      return result;
+    },
+  }));
+  const now = Date.now();
+  await pg.query("UPDATE catalog_cache SET expires=$1,lease_until=$2", [
+    now - 23 * 3600000,
+    now + 60000,
+  ]);
+  assert.equal(await inspect("tmdb", "search", "same", lookup), "ok");
+  await pg.query("UPDATE catalog_cache SET expires=$1", [now - 24 * 3600000]);
+  await assert.rejects(
+    inspect("tmdb", "search", "same", lookup),
+    /Recent provider failure/,
+  );
+  assert.equal(cachedRow.payload, null);
+  assert.equal(count, 1);
   // Delay the first reservation after the DB has assigned the slot.
   // A late reservation must go back into the queue before dispatch.
   let reservations = 0;
