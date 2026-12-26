@@ -1,26 +1,30 @@
 import { database } from "./database";
 
+// Match the projects_recent index and JS startsWith. SQLite LIKE ignores case.
+// The seventh row tells Library whether it needs a full read.
+const shelf = (draft: 0 | 1) => `
+  SELECT id,name,modified FROM (
+    SELECT id,name,modified FROM projects
+    WHERE owner=? AND CASE WHEN substr(id,1,6)='draft:' THEN 1 ELSE 0 END = ${draft}
+    ORDER BY modified DESC,id LIMIT 7
+  ) shelf`;
+const recentSql = `${shelf(0)} UNION ALL ${shelf(1)} ORDER BY modified DESC,id`;
+
 export async function listProjects(
   owner: string,
   view: "all" | "recent" | "copies" = "all",
 ) {
   const db = await database();
-  // A seventh row in either group indicates that Library needs a full read.
-  // Keep the result bounded even for accounts with thousands of projects.
   const sql =
     view === "recent"
-      ? `SELECT id,name,modified FROM (
-         SELECT id,name,modified,ROW_NUMBER() OVER (
-           PARTITION BY id LIKE 'draft:%' ORDER BY modified DESC,id
-         ) AS position FROM projects WHERE owner=?
-       ) ranked WHERE position <= 7 ORDER BY modified DESC,id`
+      ? recentSql
       : `SELECT id,name,modified FROM projects WHERE owner=?
          ${view === "copies" ? "AND substr(id,1,6)<>'draft:'" : ""}
          ORDER BY modified DESC,id`;
   const records = (
     await db.execute({
       sql,
-      args: [owner],
+      args: view === "recent" ? [owner, owner] : [owner],
     })
   ).rows.map((row) => ({
     id: String(row.id),
